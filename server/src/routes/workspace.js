@@ -5,6 +5,7 @@ import { Applicant, Task, CalendarEvent, Pulse, Employee, LeaveRequest, Attendan
 import { authenticate, requireRole, restrictEmployees, isStaff, audit, ah } from '../middleware/auth.js';
 import { localParts, UAE_HOLIDAYS } from '../lib/attendance.js';
 import { toFils } from '../lib/money.js';
+import { teamFilter } from '../lib/scope.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -27,10 +28,11 @@ const upcomingEvents = (dept) => CalendarEvent.find({ date: { $gte: today(), $lt
 
 // ---------------- Workspace summaries ----------------
 r.get('/workspace', STAFF, ah(async (req, res) => {
+  const mine = await teamFilter(req);
   const [tasks, events, hours, pendingLeave, applicants] = await Promise.all([
     Task.find({ ownerUserId: req.user.id }).sort({ done: 1, dueDate: 1 }).limit(12).lean(),
-    upcomingEvents(null), weekHours({}),
-    LeaveRequest.countDocuments({ status: 'pending' }), Applicant.countDocuments({ stage: { $nin: ['hired', 'rejected'] } }),
+    upcomingEvents(null), weekHours(mine),
+    LeaveRequest.countDocuments({ status: 'pending', ...mine }), Applicant.countDocuments({ stage: { $nin: ['hired', 'rejected'] } }),
   ]);
   res.json({ date: today(), tasks, events, hours, counts: { pendingLeave, openApplicants: applicants } });
 }));
@@ -83,7 +85,7 @@ async function awayMonth(month, empFilter) {
   return { month, first, last, holidays: UAE_HOLIDAYS.filter((h) => h.date >= first && h.date <= last), rows, awayCount: rows.filter((x) => x.leaves.length).length };
 }
 const monthQ = (q) => (/^\d{4}-\d{2}$/.test(q || '') ? q : today().slice(0, 7));
-r.get('/away', STAFF, ah(async (req, res) => res.json(await awayMonth(monthQ(req.query.month), { ...(req.query.department ? { department: req.query.department } : {}), ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) }))));
+r.get('/away', STAFF, ah(async (req, res) => res.json(await awayMonth(monthQ(req.query.month), { ...(await teamFilter(req, '_id')), ...(req.query.department ? { department: req.query.department } : {}), ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) }))));
 // Employees see their own team (names and dates only, no leave type or reason)
 r.get('/me/away', ah(async (req, res) => {
   const me = await Employee.findById(req.user.employeeId).select('department establishmentId').lean();

@@ -1,5 +1,6 @@
 // Attendance (clock in/out with selfie + GPS), employee home dashboard, digital employee tag,
 // employee AI assistant, and HR attendance monitoring.
+import { teamFilter, assertTeam } from '../lib/scope.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -206,10 +207,11 @@ r.post('/me/assistant', ah(async (req, res) => {
 // ---------------- HR: attendance monitor ----------------
 r.get('/attendance', requireRole('hr_admin', 'manager', 'payroll_maker'), ah(async (req, res) => {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : localParts(new Date()).date;
-  const empQ = { status: 'active', ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) };
+  const mine = await teamFilter(req);
+  const empQ = { status: 'active', ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}), ...(await teamFilter(req, '_id')) };
   const [emps, recs, leaves] = await Promise.all([
     Employee.find(empQ).select('fullName employeeNo department jobTitle establishmentId').lean(),
-    Attendance.find({ date, ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) }).lean(),
+    Attendance.find({ date, ...mine, ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) }).lean(),
     LeaveRequest.find({ status: 'approved', startDate: { $lte: new Date(`${date}T23:59:59Z`) }, endDate: { $gte: new Date(`${date}T00:00:00Z`) } }).select('employeeId type').lean(),
   ]);
   const grouped = {}; for (const a of recs) (grouped[String(a.employeeId)] ||= []).push(a);
@@ -229,6 +231,7 @@ r.get('/attendance', requireRole('hr_admin', 'manager', 'payroll_maker'), ah(asy
 r.get('/attendance/:id/photo', requireRole('hr_admin', 'manager'), ah(async (req, res) => {
   const a = await Attendance.findById(req.params.id).select('+photo').lean();
   if (!a?.photo) return res.status(404).json({ error: 'No photo for this record.' });
+  await assertTeam(req, a.employeeId);
   await audit(req, 'attendance.photo.view', 'Attendance', a._id);
   res.json({ photo: a.photo });
 }));
@@ -237,6 +240,7 @@ r.patch('/attendance/:id', requireRole('hr_admin', 'manager'), ah(async (req, re
   const b = z.object({ note: z.string().min(3).max(300), approveException: z.boolean().optional() }).parse(req.body);
   const a = await Attendance.findById(req.params.id);
   if (!a) return res.status(404).json({ error: 'Record not found.' });
+  await assertTeam(req, a.employeeId);
   const before = { flags: a.flags.map((f) => f.code) };
   a.note = b.note;
   if (b.approveException) a.flags = a.flags.filter((f) => !['OUTSIDE_GEOFENCE', 'NO_GPS', 'LOW_GPS_ACCURACY'].includes(f.code)).concat([{ code: 'HR_APPROVED', msg: `Approved by HR: ${b.note}` }]);

@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { Employee, Establishment, LeaveRequest, ServiceRequest, PayrollRun, AgentRun, Notification } from '../../models/index.js';
+import { explain } from './hub.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { evaluateRequest, leaveBalances } from '../../lib/leave.js';
 import { filsToDisplay } from '../../lib/money.js';
@@ -99,6 +100,7 @@ export async function handleCopilot({ employee, userId, text, channel = 'app', t
     const run = await PayrollRun.findOne({ status: { $in: ['approved', 'exported', 'paid'] }, 'lines.employeeId': employee._id }).sort({ period: -1 }).lean();
     const line = run?.lines.find((l) => String(l.employeeId) === String(employee._id));
     out = { ...out, runId: run?._id, reply: run ? reply(lang, 'payslip', run.period, filsToDisplay(line.netFils)) : reply(lang, 'unknown') };
+    if (run) { const x = await explain(run._id, employee._id, lang, true); out = { ...out, explain: true, reply: `${out.reply} ${x.headline} ${x.reason}`.trim() }; }
   } else if (routed.intent === 'letter') {
     const auto = ['salary_certificate', 'experience'].includes(routed.params.letterType);
     const sr = await ServiceRequest.create({ employeeId: employee._id, kind: 'letter', letterType: routed.params.letterType, addressee: routed.params.addressee, lang: 'dual', status: auto ? 'done' : 'open', reference: ref('LTR'), closedAt: auto ? new Date() : undefined, details: `Requested via assistant (${channel})`, slaDueAt: new Date(Date.now() + 2 * 864e5) });

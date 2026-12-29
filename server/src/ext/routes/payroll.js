@@ -2,6 +2,7 @@
 // airfare accrual & encashment, accounting journals, bank rejections, reconciliation, variance, FX, real PDF payslips.
 import { Router } from 'express';
 import { Employee, Establishment, PayrollRun, PayrollInput, WpsSifBatch, Attendance } from '../../models/index.js';
+import { assertTeam, seesPay } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { localParts } from '../../lib/attendance.js';
 import { toFils } from '../../lib/money.js';
@@ -94,11 +95,12 @@ r.get('/payroll/overtime', PAYROLL, ah(async (req, res) => {
 r.post('/payroll/overtime/:employeeId/decision', requireRole('hr_admin', 'manager'), ah(async (req, res) => {
   const b = z.object({ period: ym, decision: z.enum(['approved', 'rejected']), normalMinutes: z.number().int().min(0).optional(), premiumMinutes: z.number().int().min(0).optional(), compensatoryRest: z.boolean().default(false) }).parse(req.body);
   const e = await Employee.findById(req.params.employeeId).lean(); if (!e) throw fail(404, 'Employee not found');
+  await assertTeam(req, e._id);
   const est = await Establishment.findById(e.establishmentId).lean();
   const [{ ot }] = await overtimeFor(est, b.period, [e], await policy());
   const doc = await OvertimeApproval.findOneAndUpdate({ employeeId: e._id, period: b.period }, { $set: { status: b.decision, decidedBy: req.user.id, decidedAt: new Date(), computed: ot, compensatoryRest: b.compensatoryRest, approvedMinutes: { normal: Math.min(b.normalMinutes ?? ot.normalMinutes, ot.normalMinutes), premium: Math.min(b.premiumMinutes ?? ot.premiumMinutes, ot.premiumMinutes) } } }, { upsert: true, new: true });
   await audit(req, `overtime.${b.decision}`, 'OvertimeApproval', doc._id, null, { period: b.period, approvedMinutes: doc.approvedMinutes, compensatoryRest: b.compensatoryRest });
-  res.json(doc);
+  res.json(seesPay(req.user) ? doc : { _id: doc._id, status: doc.status, approvedMinutes: doc.approvedMinutes });
 }));
 
 // =============================================================== Payroll input sync (overtime + loans + fines + expenses → PayrollInput)

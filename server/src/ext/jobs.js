@@ -81,11 +81,11 @@ export async function remindersSweep(now = new Date()) {
   for (const r of await Attendance.find({ date: { $gte: addDays(today, -3), $lt: today }, 'clockOut.at': { $exists: false } }).select('employeeId date').lean())
     await notify({ audience: 'employee', employeeId: r.employeeId, title: `Missed clock-out on ${r.date}`, body: 'Open Attendance → Request a correction so your hours are counted.', link: '#eclock', severity: 'warn', dedupeKey: `missed:${r._id}` });
   for (const d of await Dependent.find({ residenceExpiry: { $gte: now, $lte: new Date(+now + 60 * DAY) } }).populate('employeeId', 'fullName').lean())
-    await notify({ audience: 'hr', title: `Dependent visa expiring: ${d.name}`, body: `${d.employeeId?.fullName || ''} · ${d.residenceExpiry.toISOString().slice(0, 10)}`, link: '#people', severity: 'warn', dedupeKey: `dep:${d._id}:${d.residenceExpiry.toISOString().slice(0, 10)}` });
+    await notify({ audience: 'hr', title: `Dependent visa expiring: ${d.name}`, body: `${d.employeeId?.fullName || ''} · ${d.residenceExpiry.toISOString().slice(0, 10)}`, link: '#family', severity: 'warn', dedupeKey: `dep:${d._id}:${d.residenceExpiry.toISOString().slice(0, 10)}` });
   for (const c of await ImmigrationCase.find({ status: { $in: ['open', 'blocked'] } }).lean()) {
     const late = c.steps.filter((s) => !['done', 'skipped'].includes(s.status) && s.dueDate && s.dueDate < now);
-    if (late.length) await notify({ audience: 'hr', title: `Visa case overdue: ${c.subjectName}`, body: late.map((s) => s.name).join(', '), link: '#people', severity: 'bad', dedupeKey: `imm:${c._id}:${today}` });
-    if (c.graceUntil && c.graceUntil < new Date(+now + 7 * DAY)) await notify({ audience: 'hr', title: `Grace period ending: ${c.subjectName}`, body: `Ends ${c.graceUntil.toISOString().slice(0, 10)}`, link: '#people', severity: 'bad', dedupeKey: `grace:${c._id}` });
+    if (late.length) await notify({ audience: 'hr', title: `Visa case overdue: ${c.subjectName}`, body: late.map((s) => s.name).join(', '), link: '#cases', severity: 'bad', dedupeKey: `imm:${c._id}:${today}` });
+    if (c.graceUntil && c.graceUntil < new Date(+now + 7 * DAY)) await notify({ audience: 'hr', title: `Grace period ending: ${c.subjectName}`, body: `Ends ${c.graceUntil.toISOString().slice(0, 10)}`, link: '#cases', severity: 'bad', dedupeKey: `grace:${c._id}` });
   }
 }
 
@@ -103,7 +103,7 @@ export async function scheduledReports(now = new Date()) {
       emailed = !!res?.ok;
     }
     await ExportLog.create({ userId: owner._id, reportId: s._id, entity: s.entity, columns: out.columns.map((c) => c.key), rows: out.rows.length, sensitive: out.sensitive, format: emailed ? 'email-csv' : 'scheduled' });
-    await Notification.create({ audience: 'hr', userId: owner._id, title: `Scheduled report ready: ${s.name}`, body: emailed ? `Emailed to ${s.recipients.join(', ')}` : `${out.rows.length} rows · open Reports to export`, link: '#platform' }).catch(() => {});
+    await Notification.create({ audience: 'hr', userId: owner._id, title: `Scheduled report ready: ${s.name}`, body: emailed ? `Emailed to ${s.recipients.join(', ')}` : `${out.rows.length} rows · open Reports to export`, link: '#rep' }).catch(() => {});
     s.lastRunAt = now; await s.save();
   }
 }

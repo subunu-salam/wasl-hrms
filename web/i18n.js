@@ -1,3 +1,4 @@
+import { AR2, PATTERNS } from './ar.js';
 // English → Arabic UI dictionary. After each render, translateTree() swaps any text node, placeholder,
 // aria-label or title that exactly matches a key. Data values (names, amounts, dates) are never touched.
 // Add phrases here as screens grow; untranslated text simply stays in English.
@@ -55,13 +56,20 @@ export const AR = {
 };
 
 const ATTRS = ['placeholder', 'aria-label', 'title'];
+const ALL = { ...AR, ...AR2 };
+const RULES = PATTERNS((x) => ALL[x] || x);
+/** Arabic for one piece of text, or null when it is data or not translated yet. */
+export function toArabic(text) {
+  const key = text.replace(/\s+/g, ' ').trim(); if (!key) return null;
+  if (Object.hasOwn(ALL, key)) return ALL[key];
+  for (const [re, fn] of RULES) { const m = key.match(re); if (m) return fn(...m); }
+  if (key.includes(' · ')) { const parts = key.split(' · '); const ar = parts.map(toArabic); if (ar.some(Boolean)) return parts.map((x, i) => ar[i] || x).join(' · '); }
+  return null;
+}
 export function translateTree(root, lang) {
   if (lang !== 'ar' || !root) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const n of nodes) {
-    const raw = n.nodeValue; const key = raw.trim();
-    if (key && AR[key]) n.nodeValue = raw.replace(key, AR[key]);
-  }
-  root.querySelectorAll('[placeholder],[aria-label],[title]').forEach((el) => ATTRS.forEach((a) => { const v = el.getAttribute(a); if (v && AR[v.trim()]) el.setAttribute(a, AR[v.trim()]); }));
+  for (const n of nodes) { const raw = n.nodeValue; if (!/[A-Za-z]/.test(raw) || n.parentElement?.closest('[lang]:not(html),.av,.ph-av,.idcard-av,.brand')) continue; const ar = toArabic(raw); if (ar) n.nodeValue = raw.replace(/^(\s*)[\s\S]*?(\s*)$/, (_, a, b) => a + ar + b); }
+  root.querySelectorAll('[placeholder],[aria-label],[title]').forEach((el) => ATTRS.forEach((a) => { const v = el.getAttribute(a); const ar = v && toArabic(v); if (ar) el.setAttribute(a, ar); }));
 }

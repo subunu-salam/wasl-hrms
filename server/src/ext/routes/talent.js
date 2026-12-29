@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { Employee, Establishment, Applicant, User, Notification } from '../../models/index.js';
+import { teamIds, teamFilter, assertTeam } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { putFile } from '../../lib/storage.js';
 import { config } from '../../config.js';
@@ -44,7 +45,7 @@ r.get('/requisitions', MGR, ah(async (req, res) => {
 r.post('/requisitions', MGR, ah(async (req, res) => {
   const b = reqIn.parse(req.body);
   const x = await JobRequisition.create({ ...b, budgetMinFils: b.budgetMin, budgetMaxFils: b.budgetMax, status: 'pending_approval', createdBy: req.user.id });
-  await Notification.create({ audience: 'hr', title: `Job requisition to approve: ${b.title}`, body: `${b.headcount} × ${b.department || ''}`, link: '#talent' }).catch(() => {});
+  await Notification.create({ audience: 'hr', title: `New job to approve: ${b.title}`, body: `${b.headcount} × ${b.department || ''}`, link: '#approvals' }).catch(() => {});
   await audit(req, 'requisition.create', 'JobRequisition', x._id, null, { title: b.title }); res.status(201).json(x);
 }));
 r.post('/requisitions/:id/decision', HR, ah(async (req, res) => {
@@ -148,24 +149,27 @@ export async function scheduleProbation(e) {
   }
   return out;
 }
-r.post('/reviews/probation/:employeeId', MGR, ah(async (req, res) => { const e = await Employee.findById(req.params.employeeId).lean(); if (!e) throw fail(404, 'Employee not found'); const rv = await scheduleProbation(e); await audit(req, 'review.probation.schedule', 'Employee', e._id, null, { created: rv.length }); res.json(rv); }));
+r.post('/reviews/probation/:employeeId', MGR, ah(async (req, res) => { const e = await Employee.findById(req.params.employeeId).lean(); if (!e) throw fail(404, 'Employee not found'); await assertTeam(req, e._id); const rv = await scheduleProbation(e); await audit(req, 'review.probation.schedule', 'Employee', e._id, null, { created: rv.length }); res.json(rv); }));
 r.post('/reviews/360', MGR, ah(async (req, res) => {
   const b = z.object({ employeeId: oid, cycle: z.string().min(2).max(20), dueDate: ymd, peerIds: z.array(oid).max(8).default([]), reportIds: z.array(oid).max(8).default([]), competencies: z.array(z.string().max(40)).min(3).max(8).optional() }).parse(req.body);
   const e = await Employee.findById(b.employeeId).lean(); if (!e) throw fail(404, 'Employee not found');
+  await assertTeam(req, e._id);
   const reviewers = [{ employeeId: e._id, relation: 'self' }, ...(e.managerId ? [{ employeeId: e.managerId, relation: 'manager' }] : []), ...b.peerIds.map((id) => ({ employeeId: id, relation: 'peer' })), ...b.reportIds.map((id) => ({ employeeId: id, relation: 'report' }))].map((x) => ({ ...x, invitedAt: new Date() }));
   const rv = await Review.create({ employeeId: e._id, kind: '360', cycle: b.cycle, dueDate: b.dueDate, reviewers, ...(b.competencies ? { competencies: b.competencies } : {}), status: 'in_progress' });
-  for (const x of reviewers) if (x.relation !== 'self') await Notification.create({ audience: 'employee', employeeId: x.employeeId, title: `Feedback requested for ${e.fullName}`, body: `Due ${b.dueDate}`, link: '#eperf' }).catch(() => {});
+  for (const x of reviewers) if (x.relation !== 'self') await Notification.create({ audience: 'employee', employeeId: x.employeeId, title: `Feedback requested for ${e.fullName}`, body: `Due ${b.dueDate}`, link: '#efeed' }).catch(() => {});
   await audit(req, 'review.360.create', 'Review', rv._id, null, { reviewers: reviewers.length }); res.status(201).json(rv);
 }));
 const anonymise = (rv) => ({ ...rv, reviewers: rv.reviewers.map((x) => (['peer', 'report'].includes(x.relation) ? { relation: x.relation, ratings: x.ratings, strengths: x.strengths, improvements: x.improvements, submittedAt: x.submittedAt } : x)) });
 r.get('/reviews', MGR, ah(async (req, res) => {
-  const q = { ...(req.query.employeeId ? { employeeId: req.query.employeeId } : {}), ...(req.query.status ? { status: req.query.status } : { status: { $ne: 'cancelled' } }) };
+  if (req.query.employeeId) await assertTeam(req, req.query.employeeId);
+  const q = { ...(await teamFilter(req)), ...(req.query.employeeId ? { employeeId: req.query.employeeId } : {}), ...(req.query.status ? { status: req.query.status } : { status: { $ne: 'cancelled' } }) };
   const rows = await Review.find(q).sort({ dueDate: 1 }).limit(300).populate('employeeId', 'fullName employeeNo department').lean();
   res.json(rows.map((rv) => { const a = anonymise(rv); const sub = rv.reviewers.filter((x) => x.submittedAt); const avg = sub.length ? Math.round((sub.flatMap((x) => x.ratings || []).reduce((s, v) => s + v, 0) / Math.max(1, sub.flatMap((x) => x.ratings || []).length)) * 10) / 10 : null; return { ...a, submitted: sub.length, avgRating: avg }; }));
 }));
 r.post('/reviews/:id/outcome', MGR, ah(async (req, res) => {
   const b = z.object({ rating: z.number().min(1).max(5), recommendation: z.enum(['confirm', 'extend', 'terminate', 'promote', 'pip', 'none']), note: z.string().max(1000).optional() }).parse(req.body);
   const rv = await Review.findById(req.params.id); if (!rv) throw fail(404, 'Review not found');
+  await assertTeam(req, rv.employeeId);
   rv.outcome = { ...b, decidedBy: req.user.id, decidedAt: new Date() }; rv.status = 'completed'; await rv.save();
   await audit(req, 'review.outcome', 'Review', rv._id, null, b); res.json(rv);
 }));
@@ -187,7 +191,8 @@ r.post('/me/reviews/:id', ah(async (req, res) => {
 const goalIn = z.object({ ownerType: z.enum(['company', 'department', 'employee']).default('employee'), employeeId: oid.optional(), department: z.string().optional(), parentId: oid.optional(), title: z.string().min(3).max(160), description: z.string().max(1000).optional(), cycle: z.string().min(4).max(10), keyResults: z.array(z.object({ title: z.string().min(2).max(160), metric: z.string().max(30).optional(), start: z.number().default(0), target: z.number(), current: z.number().default(0), weight: z.number().min(0).max(10).default(1) })).max(6).default([]) });
 const progress = (g) => { const k = g.keyResults || []; const w = k.reduce((a, x) => a + (x.weight || 1), 0); return w ? Math.round((k.reduce((a, x) => a + (x.weight || 1) * Math.max(0, Math.min(1, (x.current - x.start) / ((x.target - x.start) || 1))), 0) / w) * 100) : 0; };
 r.get('/goals', MGR, ah(async (req, res) => {
-  const goals = (await Goal.find({ cycle: req.query.cycle || { $exists: true } }).populate('employeeId', 'fullName department').lean()).map((g) => ({ ...g, progress: progress(g) }));
+  const team = await teamIds(req);
+  const goals = (await Goal.find({ cycle: req.query.cycle || { $exists: true } }).populate('employeeId', 'fullName department').lean()).filter((g) => !team || g.ownerType !== 'employee' || team.some((x) => String(x) === String(g.employeeId?._id))).map((g) => ({ ...g, progress: progress(g) }));
   const byParent = {}; goals.forEach((g) => (byParent[String(g.parentId || 'root')] ||= []).push(g));
   const tree = (id) => (byParent[id] || []).map((g) => ({ ...g, children: tree(String(g._id)) }));
   res.json({ goals, tree: tree('root') });
@@ -208,7 +213,7 @@ r.post('/me/recognition', ah(async (req, res) => {
   if (b.toEmployeeId === String(req.user.employeeId)) throw fail(400, 'Recognise a colleague, not yourself.');
   if (!(await Employee.exists({ _id: b.toEmployeeId, status: { $ne: 'exited' } }))) throw fail(404, 'Colleague not found');
   const x = await Recognition.create({ ...b, fromEmployeeId: req.user.employeeId, fromUserId: req.user.id });
-  await Notification.create({ audience: 'employee', employeeId: b.toEmployeeId, title: `You received a ${b.badge.replace(/_/g, ' ')} badge`, body: b.message.slice(0, 120), link: '#eengage' }).catch(() => {});
+  await Notification.create({ audience: 'employee', employeeId: b.toEmployeeId, title: `You received a ${b.badge.replace(/_/g, ' ')} badge`, body: b.message.slice(0, 120), link: '#ethanks' }).catch(() => {});
   res.status(201).json(x);
 }));
 r.get('/me/colleagues', ah(async (req, res) => res.json(await Employee.find({ status: { $in: ['active', 'notice'] }, _id: { $ne: req.user.employeeId } }).select('fullName jobTitle department').sort({ fullName: 1 }).lean())));

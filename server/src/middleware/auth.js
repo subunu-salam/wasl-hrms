@@ -19,10 +19,13 @@ export function authenticate(req, res, next) {
   runWithTenant({ tenantId: p.tid, userId: p.sub }, () => next());
 }
 
+const ROLE_NAMES = { hr_admin: 'HR', payroll_maker: 'the payroll team', payroll_checker: 'the payroll approver', manager: 'a manager' };
+const roleList = (roles) => { const n = roles.map((r) => ROLE_NAMES[r] || r); return n.length > 1 ? `${n.slice(0, -1).join(', ')} or ${n.at(-1)}` : n[0]; };
+
 export const requireRole = (...roles) => (req, res, next) =>
   req.user.roles.some((r) => roles.includes(r) || r === 'owner')
     ? next()
-    : res.status(403).json({ error: `This action needs one of: ${roles.join(', ')}` });
+    : res.status(403).json({ error: `Only ${roleList(roles)} can open or change this.`, needs: roles });
 
 // Employees (no staff role) may only reach their own self-service endpoints. Everything else is HR/manager data.
 const STAFF = ['owner', 'hr_admin', 'payroll_maker', 'payroll_checker', 'manager'];
@@ -30,7 +33,7 @@ const EMPLOYEE_ALLOWED = [/^\/me(\/|$)/, /^\/self(\/|$)/, /^\/notifications(\/|$
 export function restrictEmployees(req, res, next) {
   if (req.user.roles.some((r) => STAFF.includes(r))) return next();
   if (EMPLOYEE_ALLOWED.some((re) => re.test(req.path)) || (req.method === 'POST' && req.path === '/leave')) return next();
-  return res.status(403).json({ error: 'This page is for HR staff. Use My Workspace for your own records.' });
+  return res.status(403).json({ error: 'This page is for HR staff. Your own pay, leave and documents are in the employee app.' });
 }
 export const isStaff = (user) => user.roles.some((r) => STAFF.includes(r));
 

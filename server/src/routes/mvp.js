@@ -18,6 +18,7 @@ import { validateImport, templateCsv } from '../lib/importer.js';
 import { isValidUaeIban } from '../lib/iban.js';
 import { listRulePacks } from '../lib/rules.js';
 import { toFils } from '../lib/money.js';
+import { assertTeam } from '../lib/scope.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -149,7 +150,7 @@ r.post('/payroll/runs/:id/payslips/send', requireRole('hr_admin', 'payroll_maker
   const emps = await Employee.find({ _id: { $in: run.lines.map((l) => l.employeeId) } }).select('fullName email phone').lean();
   let sent = 0;
   for (const e of emps) {
-    await notify({ audience: 'employee', employeeId: e._id, title: `Your payslip for ${run.period} is ready`, body: 'Open My Workspace → Payslips to view or save it as PDF.', dedupeKey: `payslip:${run._id}:${e._id}` }, { email: e.email, phone: e.phone });
+    await notify({ audience: 'employee', employeeId: e._id, title: `Your payslip for ${run.period} is ready`, body: 'Open Payslips to see it, or have it explained line by line.', dedupeKey: `payslip:${run._id}:${e._id}` }, { email: e.email, phone: e.phone });
     sent++;
   }
   await audit(req, 'payslips.release', 'PayrollRun', run._id, null, { count: sent, channels: channels() });
@@ -235,7 +236,7 @@ r.post('/documents', requireRole('hr_admin'), ah(async (req, res) => {
 const fileHandler = ah(async (req, res) => {
   const doc = await ComplianceDocument.findById(req.params.id).lean();
   if (!doc?.storageKey) return res.status(404).json({ error: 'No file attached.' });
-  if (!isStaff(req.user) && String(doc.employeeId) !== String(req.user.employeeId)) return res.status(403).json({ error: 'Not your document.' });
+  if (String(doc.employeeId) !== String(req.user.employeeId)) { if (!isStaff(req.user)) return res.status(403).json({ error: 'Not your document.' }); await assertTeam(req, doc.employeeId); }
   const f = await getFile({ tenantId: req.user.tenantId, storageKey: doc.storageKey });
   await audit(req, 'document.download', 'ComplianceDocument', doc._id, null, { docType: doc.docType });
   if (f.url) return res.json({ url: f.url, expiresIn: 300 });

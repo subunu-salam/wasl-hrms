@@ -21,7 +21,7 @@ export async function runExpiryAlerts(tenantId, now = new Date()) {
       const holder = d.employeeId?.fullName || d.establishmentId?.name || 'Company';
       const what = d.docType.replace(/_/g, ' ');
       const title = t === 0 ? `${holder}: ${what} has expired` : `${holder}: ${what} expires in ${daysLeft} days`;
-      await notify({ audience: 'hr', title, body: `Expiry date ${d.expiryDate.toISOString().slice(0, 10)}. Open the Document Radar to start the renewal.`, link: '#docs', severity: t <= 7 ? 'bad' : t <= 30 ? 'warn' : 'info', dedupeKey: `doc:${d._id}:${t}` });
+      await notify({ audience: 'hr', title, body: `Expiry date ${d.expiryDate.toISOString().slice(0, 10)}. Open Visas & IDs to start the renewal.`, link: '#docs', severity: t <= 7 ? 'bad' : t <= 30 ? 'warn' : 'info', dedupeKey: `doc:${d._id}:${t}` });
       if (d.employeeId && t <= 30) {
         await notify({ audience: 'employee', employeeId: d.employeeId._id, title: `Your ${what} ${t === 0 ? 'has expired' : `expires in ${daysLeft} days`}`, body: 'HR will contact you about the renewal. Please keep your documents ready.', severity: 'warn', dedupeKey: `doc-emp:${d._id}:${t}` }, { email: d.employeeId.email, phone: d.employeeId.phone });
       }

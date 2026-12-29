@@ -2,6 +2,8 @@
 // employee services) and the colour-theme switcher. Plain ES module, no build step.
 // app.js calls installExt(ctx) once; ctx hands over its helpers so styling and behaviour stay identical.
 
+import { allPages } from './nav.js';
+
 // ======================================================================= Themes
 export const THEMES = [
   ['classic', 'Classic', '#121212', '#ff5b1f'], ['teal', 'Teal', '#0f4c4c', '#ff6a2b'], ['ocean', 'Ocean', '#1e3a8a', '#0ea5e9'], ['emerald', 'Emerald', '#064e3b', '#10b981'],
@@ -40,31 +42,12 @@ export function wireThemeButton() {
 }
 
 // ======================================================================= Extension screens
-export const EXT_STAFF = ['payplus', 'timeplus', 'people', 'talent', 'insights', 'platform'];
-export const EXT_EMP = ['eservices', 'egrowth', 'eshift', 'evoice'];
-export const EXT_LABELS = {
-  en: { payplus: 'Payroll+', timeplus: 'Time & roster', people: 'People ops', talent: 'Talent', insights: 'Insights', platform: 'Platform', eservices: 'Services', egrowth: 'Growth', eshift: 'My shifts', evoice: 'Voice assistant' },
-  ar: { payplus: 'الرواتب+', timeplus: 'الوقت والمناوبات', people: 'عمليات الموظفين', talent: 'المواهب', insights: 'التحليلات', platform: 'المنصة', eservices: 'الخدمات', egrowth: 'التطوير', eshift: 'مناوباتي', evoice: 'المساعد الصوتي' },
-};
-export const EXT_ICONS = {
-  payplus: 'M12 2v20M17 6.5C17 4.6 14.8 3 12 3S7 4.6 7 6.5 9.2 10 12 10s5 1.6 5 3.5S14.8 17 12 17s-5-1.6-5-3.5',
-  timeplus: 'M4 5h16v15H4zM4 9h16M8 3v4M16 3v4M8 13h3v3H8z',
-  people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 11l2 2 4-4',
-  talent: 'M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.2 13.9L7 22l5-3 5 3-1.2-8.1',
-  insights: 'M3 3v18h18M7 15l4-4 3 3 6-7',
-  platform: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6',
-  eservices: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18',
-  egrowth: 'M3 17l6-6 4 4 8-8M15 7h6v6',
-  eshift: 'M4 5h16v15H4zM4 9h16M8 3v4M16 3v4',
-  evoice: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
-};
-
 let C; // context from app.js
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const H = (s) => C.esc(s);
 const AED = (f) => C.AED(f);
-const d10 = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+const d10 = (d) => (d ? C.day(d) : '');
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
 const thisMonth = () => today().slice(0, 7);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -125,11 +108,13 @@ function formSheet(title, fields, onSubmit, label = 'Save', extra = '') {
 }
 const confirmSheet = (title, text, onOk, label = 'Confirm') => C.sheetForm(title, `<p>${H(text)}</p>`, onOk, label);
 
-/** Tabbed screen. tabs: [[key, label, render(el)]] */
+/** Each page in the menu shows one part of a screen below (see VIEWS at the end). tabs: [[key, label, render(el)]] */
+let part = null;
 function screen(key, title, sub, tabs) {
+  if (part) { tabs = tabs.filter(([k]) => part.tabs.includes(k)); title = C.t(part.id); sub = allPages[part.id].d; key = part.id; part = null; }
   const saved = store.get(`wasl_tab_${key}`, tabs[0][0]); const curTab = tabs.find((t) => t[0] === saved) ? saved : tabs[0][0];
   C.V(`<div class="xhead"><div><h1>${H(title)}</h1><p class="sub" style="margin:4px 0 0">${H(sub)}</p></div></div>
-    <div class="tabs xtabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${k === curTab ? 'on' : ''}" aria-selected="${k === curTab}">${H(l)}</button>`).join('')}</div><div id="xbody"><div class="loading empty">Loading…</div></div>`);
+    <div class="tabs xtabs" role="tablist" ${tabs.length < 2 ? 'hidden' : ''}>${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${k === curTab ? 'on' : ''}" aria-selected="${k === curTab}">${H(l)}</button>`).join('')}</div><div id="xbody"><div class="loading empty">Loading…</div></div>`);
   const run = async (k) => {
     store.set(`wasl_tab_${key}`, k);
     $$('[data-tab]').forEach((b) => { b.classList.toggle('on', b.dataset.tab === k); b.setAttribute('aria-selected', String(b.dataset.tab === k)); });
@@ -176,11 +161,11 @@ async function payplus() {
     ['ot', 'Overtime & sync', async (el, reload) => {
       const est = C.currentEst(); const period = store.get('wasl_ot_period', thisMonth());
       const [rows, pol] = await Promise.all([C.api(`/payroll/overtime?establishmentId=${est._id}&period=${period}`), C.api('/payroll/policy')]);
-      el.innerHTML = `${panel(`Overtime from attendance · ${est.name}`, `<div class="xrow" style="margin-bottom:10px"><label class="lbl" for="otp">Month</label><input id="otp" type="month" value="${period}" style="max-width:180px"><span class="xmuted">Rates come from the rule pack (normal ${rows[0]?.trace?.rates?.normal ?? 1.25}× · night/rest day/holiday ${rows[0]?.trace?.rates?.premium ?? 1.5}×). ${pol.overtimeRequiresApproval ? 'Overtime must be approved before it reaches payroll.' : 'Overtime flows to payroll without approval.'}</span></div>` + table([
+      el.innerHTML = `${panel(`Extra hours from attendance · ${est.name}`, `<div class="xrow" style="margin-bottom:10px"><label class="lbl" for="otp">Month</label><input id="otp" type="month" value="${period}" style="max-width:180px"><span class="xmuted">Rates come from the rule pack (normal ${rows[0]?.trace?.rates?.normal ?? 1.25}× · night/rest day/holiday ${rows[0]?.trace?.rates?.premium ?? 1.5}×). ${pol.overtimeRequiresApproval ? 'Overtime must be approved before it reaches payroll.' : 'Overtime flows to payroll without approval.'}</span></div>` + table([
         ['Employee', (r) => H(r.employeeName)], ['Normal', (r) => `${(r.normalMinutes / 60).toFixed(1)} h`, 'r'], ['Premium', (r) => `${(r.premiumMinutes / 60).toFixed(1)} h`, 'r'], ['Pay', (r) => money(r.totalFils), 'r'],
         ['Approval', (r) => st(r.approval?.status || 'pending')], ['', (r) => (C.has('hr_admin', 'manager') ? btn('Approve', 'ap', `data-id="${r.employeeId}" data-d="approved"`) + ' ' + btn('Time off instead', 'ap', `data-id="${r.employeeId}" data-d="approved" data-rest="1"`) + ' ' + btn('Reject', 'ap', `data-id="${r.employeeId}" data-d="rejected"`) : '')],
       ], rows, { empty: 'No overtime recorded this month.' }))}
-      <div style="height:16px"></div>${panel('Sync into payroll inputs', '<p class="xmuted">Collects approved overtime, loan and fine instalments (within the 50% cap) and approved expense claims for this entity and month. You see a preview first; recompute the payroll run after applying.</p><div id="syncOut"></div>', btn('Preview sync', 'prev', '', 'pri sm'))}`;
+      <div style="height:16px"></div>${panel('Send to payroll', '<p class="xmuted">Collects approved overtime, loan and fine instalments (within the 50% cap) and approved expense claims for this entity and month. You see a preview first; then calculate payroll again.</p><div id="syncOut"></div>', btn('Preview sync', 'prev', '', 'pri sm'))}`;
       $('#otp', el).onchange = (e) => { store.set('wasl_ot_period', e.target.value); reload(); };
       on(el, {
         ap: async (d) => { await C.api(`/payroll/overtime/${d.id}/decision`, { method: 'POST', body: { period, decision: d.d, compensatoryRest: !!d.rest } }); C.toast('Saved'); reload(); },
@@ -211,7 +196,7 @@ async function payplus() {
       const runs = (await C.api('/payroll/runs')).filter((r) => String(r.establishmentId) === String(estId()) || !estId());
       const sel = store.get('wasl_rec_run', runs[0]?._id);
       const run = runs.find((r) => r._id === sel) || runs[0];
-      if (!run) { el.innerHTML = panel('Journals & reconciliation', '<div class="empty">Compute a payroll run first.</div>'); return; }
+      if (!run) { el.innerHTML = panel('Journals & reconciliation', '<div class="empty">Calculate a payroll first.</div>'); return; }
       const [rec, cmp] = await Promise.all([C.api(`/payroll/runs/${run._id}/reconciliation`), C.api(`/payroll/runs/${run._id}/compare`)]);
       const approved = ['approved', 'exported', 'paid'].includes(run.status);
       el.innerHTML = `<div class="xrow" style="margin-bottom:12px"><label class="lbl" for="rsel">Payroll run</label><select id="rsel" style="max-width:340px">${runs.map((r) => `<option value="${r._id}" ${r._id === run._id ? 'selected' : ''}>${H(r.period)} · ${H(r.type)}${r.runNo ? ` #${r.runNo}` : ''} · ${H(r.status.replace('_', ' '))}</option>`).join('')}</select></div>
@@ -265,11 +250,11 @@ async function timeplus() {
         $('#rgrid', el).innerHTML = `<table class="roster"><thead><tr><th>Employee</th>${days.map((x) => `<th class="${d.holidays[x] ? 'hol' : ''}">${new Date(`${x}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })}</th>`).join('')}</tr></thead><tbody>${d.employees.map((e) => `<tr><td>${H(e.fullName)}<div class="xmuted">${H(e.department || '')}${d.warnings[e._id]?.length ? ` · <span style="color:var(--warn)" title="${H(d.warnings[e._id].map((w) => w.msg).join(' · '))}">⚠ ${d.warnings[e._id].length}</span>` : ''}</div></td>${days.map((x) => cell(e._id, x)).join('')}</tr>`).join('')}</tbody></table>`;
         $('#rsave', el).disabled = !dirty.size; $('#rsave', el).textContent = dirty.size ? `Save ${dirty.size} change${dirty.size > 1 ? 's' : ''}` : 'Saved';
       };
-      el.innerHTML = panel(`Roster · ${from} → ${to}`, `<div class="xrow" style="margin-bottom:10px"><button class="iconbtn" data-act="prev" aria-label="Previous two weeks">‹</button><button class="iconbtn" data-act="next" aria-label="Next two weeks">›</button><span class="xmuted">Paint:</span>
+      el.innerHTML = panel(`${d10(from)} to ${d10(to)}`, `<div class="xrow" style="margin-bottom:10px"><button class="iconbtn" data-act="prev" aria-label="Previous two weeks">‹</button><button class="iconbtn" data-act="next" aria-label="Next two weeks">›</button><span class="xmuted">Paint:</span>
         <div class="brush" id="brush">${d.shifts.map((s) => `<button data-b="${s._id}" style="background:${s.color};color:#fff" title="${H(s.name)} · ${s.segments.map((g) => `${g.start}–${g.end}`).join(', ')}">${H(s.code)}</button>`).join('')}<button data-b="rest">Rest</button><button data-b="clear">Clear</button></div></div>
         <div class="tw" id="rgrid"></div><p class="xmuted">Click or drag across cells to paint the selected shift. Orange cells are public holidays, amber cells are approved leave.</p>`,
       `<button class="btn sm" data-act="copy">Copy last week here</button><button class="btn sm" id="rsave" data-act="save" disabled>Saved</button><button class="btn pri sm" data-act="pub">Publish</button>`);
-      if (!d.shifts.length) $('#rgrid', el).insertAdjacentHTML('beforebegin', '<p class="err">Create a shift template first (Shifts tab).</p>');
+      if (!d.shifts.length) $('#rgrid', el).insertAdjacentHTML('beforebegin', '<p class="err">Add a shift in Shift types first.</p>');
       const setBrush = (b) => { brush = b; $$('#brush button', el).forEach((x) => x.classList.toggle('on', x.dataset.b === b)); };
       setBrush(brush); $('#brush', el).onclick = (e) => { const b = e.target.closest('[data-b]'); if (b) setBrush(b.dataset.b); };
       let painting = false;
@@ -280,14 +265,14 @@ async function timeplus() {
       paint();
       on(el, {
         prev: () => { store.set('wasl_roster_from', addDays(from, -14)); reload(); }, next: () => { store.set('wasl_roster_from', addDays(from, 14)); reload(); },
-        save: async () => { await C.api('/roster', { method: 'PUT', body: { entries: [...dirty.values()] } }); C.toast('Roster saved (not yet visible to staff)'); reload(); },
+        save: async () => { await C.api('/roster', { method: 'PUT', body: { entries: [...dirty.values()] } }); C.toast('Saved. Staff see it after you publish.'); reload(); },
         pub: async () => { if (dirty.size) await C.api('/roster', { method: 'PUT', body: { entries: [...dirty.values()] } }); const r = await C.api('/roster/publish', { method: 'POST', body: { from, to } }); C.toast(`Published · ${r.published} shifts sent to staff`); reload(); },
         copy: async () => { await C.api('/roster/copy-week', { method: 'POST', body: { fromWeekStart: addDays(from, -7), toWeekStart: from } }); reload(); },
       });
     }],
     ['shifts', 'Shifts', async (el, reload) => {
       const rows = await C.api('/shifts');
-      el.innerHTML = panel('Shift templates', table([['Code', (s) => `<span class="pill" style="background:${s.color};color:#fff">${H(s.code)}</span>`], ['Name', (s) => H(s.name)], ['Times', (s) => s.segments.map((g) => `${g.start}–${g.end}`).join(' + ')], ['Break', (s) => `${s.breakMin} min${s.paidBreak ? ' (paid)' : ''}`], ['Hours', (s) => (s.minutes / 60).toFixed(1), 'r'], ['', (s) => (s.night ? C.pill('p-n', 'night') : '') + (s.segments.length > 1 ? C.pill('p-n', 'split') : '')], ['', (s) => (isHR() ? btn('Delete', 'del', `data-id="${s._id}"`) : '')]], rows, { empty: 'No shift templates yet.' }), isHR() ? btn('New shift', 'new', '', 'pri sm') : '');
+      el.innerHTML = panel('Shift types', table([['Code', (s) => `<span class="pill" style="background:${s.color};color:#fff">${H(s.code)}</span>`], ['Name', (s) => H(s.name)], ['Times', (s) => s.segments.map((g) => `${g.start}–${g.end}`).join(' + ')], ['Break', (s) => `${s.breakMin} min${s.paidBreak ? ' (paid)' : ''}`], ['Hours', (s) => (s.minutes / 60).toFixed(1), 'r'], ['', (s) => (s.night ? C.pill('p-n', 'night') : '') + (s.segments.length > 1 ? C.pill('p-n', 'split') : '')], ['', (s) => (isHR() ? btn('Delete', 'del', `data-id="${s._id}"`) : '')]], rows, { empty: 'No shift templates yet.' }), isHR() ? btn('New shift', 'new', '', 'pri sm') : '');
       on(el, {
         new: () => formSheet('New shift', [{ k: 'name', label: 'Name', req: true, ph: 'Morning' }, { k: 'code', label: 'Short code', req: true, ph: 'M' }, { k: 's1', label: 'Start', type: 'time', value: '08:00', req: true }, { k: 'e1', label: 'End', type: 'time', value: '17:00', req: true }, { k: 's2', label: 'Split: second start (optional)', type: 'time' }, { k: 'e2', label: 'Split: second end', type: 'time' }, { k: 'breakMin', label: 'Unpaid break (min)', type: 'number', value: 60 }, { k: 'graceMin', label: 'Grace (min)', type: 'number', value: 15 }, { k: 'color', label: 'Colour', type: 'color', value: '#3b82f6' }],
           async (v) => { const segments = [{ start: v.s1, end: v.e1 }, ...(v.s2 && v.e2 ? [{ start: v.s2, end: v.e2 }] : [])]; await C.api('/shifts', { method: 'POST', body: { name: v.name, code: v.code, segments, breakMin: v.breakMin, graceMin: v.graceMin, color: v.color } }); reload(); }, 'Create', '<p class="xmuted">An end time earlier than the start means the shift runs past midnight.</p>'),
@@ -370,7 +355,7 @@ async function people() {
         ['Employee', (r) => `${H(r.employeeId?.fullName)}<div class="xmuted">${H(r.employeeId?.department || '')}</div>`], ['Merchant', (r) => `${H(r.merchant)}<div class="xmuted">${H(r.category)} · ${d10(r.receiptDate)}</div>`],
         ['Total', (r) => money(r.totalFils), 'r'], ['VAT', (r) => money(r.vatFils), 'r'], ['Flags', (r) => (r.flags || []).map((f) => C.pill('p-warn', f.replace(/_/g, ' ').toLowerCase())).join(' ')], ['Status', (r) => st(r.status)],
         ['', (r) => (r.receipt?.storageKey ? btn('Receipt', 'rec', `data-id="${r._id}"`) : '') + (['submitted', 'manager_approved'].includes(r.status) ? ` ${btn('Approve', 'dec', `data-id="${r._id}" data-d="approve"`)} ${btn('Reject', 'dec', `data-id="${r._id}" data-d="reject"`)}` : '')],
-      ], rows, { empty: 'No expense claims yet. Employees submit them from Services.' }));
+      ], rows, { empty: 'No expense claims yet. Employees send them from Expense claims in their app.' }));
       on(el, { rec: (d) => openPdf(`/expenses/${d.id}/receipt`), dec: (d) => formSheet(d.d === 'approve' ? 'Approve claim' : 'Reject claim', [{ k: 'note', label: 'Note (optional)', full: true }], async (v) => { const r = await C.api(`/expenses/${d.id}/decision`, { method: 'POST', body: { decision: d.d, ...v } }); C.toast(`Claim ${r.status.replace(/_/g, ' ')}`); reload(); }, d.d === 'approve' ? 'Approve' : 'Reject') });
     }],
     ['visa', 'Visas & PRO', async (el, reload) => {
@@ -397,14 +382,14 @@ async function people() {
         perk: () => formSheet('Add perk', [{ k: 'title', label: 'Title', req: true }, { k: 'provider', label: 'Provider' }, { k: 'category', label: 'Category', ph: 'Dining, fitness…' }, { k: 'code', label: 'Discount code' }, { k: 'url', label: 'Link', type: 'url' }, { k: 'validTo', label: 'Valid to', type: 'date' }, { k: 'description', label: 'Description', type: 'textarea' }], async (v) => { await C.api('/perks', { method: 'POST', body: v }); reload(); }),
       });
     }],
-    ['assets', 'Assets', async (el, reload) => {
+    ['assets', 'Equipment', async (el, reload) => {
       const [assets, reqs] = await Promise.all([C.api('/assets'), isHR() ? C.api('/asset-requests') : []]);
-      el.innerHTML = `<div class="xgrid">${panel('Requests', table([['Employee', (r) => H(r.employeeId?.fullName)], ['Needs', (r) => H(r.kind)], ['By', (r) => d10(r.neededBy)], ['Why', (r) => `<span class="xmuted">${H(r.reason)}</span>`]], reqs, { empty: 'No open asset requests.' }))}
-        ${panel('Company assets', table([['Tag', (a) => `<b>${H(a.tag)}</b>`], ['Item', (a) => `${H(a.kind)} <span class="xmuted">${H(a.model || '')}</span>`], ['Serial', (a) => H(a.serial || '')], ['Holder', (a) => H(a.assignedTo?.fullName || '—')], ['Status', (a) => st(a.status === 'assigned' ? 'active' : a.status)], ['', (a) => (isHR() ? (a.status === 'assigned' ? btn('Return', 'ret', `data-id="${a._id}"`) : btn('Assign', 'asg', `data-id="${a._id}"`)) : '')]], assets, { empty: 'No assets registered.' }), isHR() ? btn('Add asset', 'new', '', 'pri sm') : '')}</div>`;
+      el.innerHTML = `<div class="xgrid">${panel('Requests', table([['Employee', (r) => H(r.employeeId?.fullName)], ['Needs', (r) => H(r.kind)], ['By', (r) => d10(r.neededBy)], ['Why', (r) => `<span class="xmuted">${H(r.reason)}</span>`]], reqs, { empty: 'No one is waiting for equipment.' }))}
+        ${panel('Company equipment', table([['Tag', (a) => `<b>${H(a.tag)}</b>`], ['Item', (a) => `${H(a.kind)} <span class="xmuted">${H(a.model || '')}</span>`], ['Serial', (a) => H(a.serial || '')], ['Holder', (a) => H(a.assignedTo?.fullName || '—')], ['Status', (a) => st(a.status === 'assigned' ? 'active' : a.status)], ['', (a) => (isHR() ? (a.status === 'assigned' ? btn('Return', 'ret', `data-id="${a._id}"`) : btn('Assign', 'asg', `data-id="${a._id}"`)) : '')]], assets, { empty: 'No assets registered.' }), isHR() ? btn('Add item', 'new', '', 'pri sm') : '')}</div>`;
       on(el, {
-        new: () => formSheet('Add asset', [{ k: 'tag', label: 'Asset tag', req: true }, { k: 'kind', label: 'Type', type: 'select', options: ['laptop', 'phone', 'sim', 'vehicle', 'access_card', 'tools', 'uniform', 'other'].map((x) => [x, x.replace('_', ' ')]) }, { k: 'model', label: 'Model' }, { k: 'serial', label: 'Serial' }, { k: 'value', label: 'Value (AED)', type: 'number', step: '0.01' }, { k: 'purchasedAt', label: 'Purchased', type: 'date' }], async (v) => { await C.api('/assets', { method: 'POST', body: v }); reload(); }, 'Add'),
-        asg: async (d) => formSheet('Assign asset', [{ k: 'employeeId', label: 'Employee', type: 'select', options: await empOpts(), req: true }, { k: 'note', label: 'Note' }], async (v) => { await C.api(`/assets/${d.id}/assign`, { method: 'POST', body: v }); reload(); }, 'Assign'),
-        ret: (d) => formSheet('Return asset', [{ k: 'condition', label: 'Condition', type: 'select', options: [['in_stock', 'Back in stock'], ['repair', 'Needs repair'], ['lost', 'Lost'], ['retired', 'Retire']] }, { k: 'note', label: 'Note' }], async (v) => { await C.api(`/assets/${d.id}/return`, { method: 'POST', body: v }); reload(); }, 'Return'),
+        new: () => formSheet('Add item', [{ k: 'tag', label: 'Asset tag', req: true }, { k: 'kind', label: 'Type', type: 'select', options: ['laptop', 'phone', 'sim', 'vehicle', 'access_card', 'tools', 'uniform', 'other'].map((x) => [x, x.replace('_', ' ')]) }, { k: 'model', label: 'Model' }, { k: 'serial', label: 'Serial' }, { k: 'value', label: 'Value (AED)', type: 'number', step: '0.01' }, { k: 'purchasedAt', label: 'Purchased', type: 'date' }], async (v) => { await C.api('/assets', { method: 'POST', body: v }); reload(); }, 'Add'),
+        asg: async (d) => formSheet('Give to someone', [{ k: 'employeeId', label: 'Employee', type: 'select', options: await empOpts(), req: true }, { k: 'note', label: 'Note' }], async (v) => { await C.api(`/assets/${d.id}/assign`, { method: 'POST', body: v }); reload(); }, 'Assign'),
+        ret: (d) => formSheet('Take back', [{ k: 'condition', label: 'Condition', type: 'select', options: [['in_stock', 'Back in stock'], ['repair', 'Needs repair'], ['lost', 'Lost'], ['retired', 'Retire']] }, { k: 'note', label: 'Note' }], async (v) => { await C.api(`/assets/${d.id}/return`, { method: 'POST', body: v }); reload(); }, 'Return'),
       });
     }],
     ['deps', 'Dependents', async (el) => {
@@ -420,7 +405,7 @@ async function talent() {
     ['agent', 'AI hiring agent', async (el, reload) => {
       const runs = isHR() ? await C.api('/agent2/runs') : [];
       el.innerHTML = `${panel('Describe the hire', `<form id="agf" class="xrow"><input id="agq" style="flex:1;min-width:260px" placeholder="Hire Omar Al-Maktoum as Senior Frontend Engineer starting 1 Dec, AED 22,000 (60% basic, 30% housing, 10% transport), omar@example.com" required><button class="btn pri" ${isHR() ? '' : 'disabled'}>Plan</button></form><p class="xmuted">The agent plans the whole workflow (package check, offer letter, e-signature link, visa tracker, IT assets, probation reviews). Nothing happens until you approve.</p><div id="agOut"></div>`)}
-        <div style="height:16px"></div>${panel('Recent agent runs', table([['When', (r) => new Date(r.createdAt).toLocaleString('en-GB')], ['Command', (r) => `<span class="xmuted">${H(r.command)}</span>`], ['Status', (r) => st(r.status)]], runs, { empty: 'No runs yet.' }))}`;
+        <div style="height:16px"></div>${panel('Recent hires', table([['When', (r) => new Date(r.createdAt).toLocaleString('en-GB')], ['Command', (r) => `<span class="xmuted">${H(r.command)}</span>`], ['Status', (r) => st(r.status)]], runs, { empty: 'No runs yet.' }))}`;
       const show = (p) => {
         const icon = { ok: '✓', done: '✓', blocked: '!', pending: '·', scheduled: '◷', skipped: '–' };
         $('#agOut', el).innerHTML = `<div class="panel" style="margin-top:12px;background:var(--surface-2)">
@@ -437,12 +422,12 @@ async function talent() {
     }],
     ['req', 'Requisitions', async (el, reload) => {
       const [reqs, bands] = await Promise.all([C.api('/requisitions'), C.api('/grade-bands')]);
-      el.innerHTML = `<div class="xgrid">${panel('Job requisitions', table([['Role', (r) => `<b>${H(r.title)}</b><div class="xmuted">${H(r.department || '')} · ${r.headcount} position${r.headcount > 1 ? 's' : ''}${r.grade ? ` · ${H(r.grade)}` : ''}</div>`], ['Candidates', (r) => r.candidates, 'r'], ['Status', (r) => st(r.status)],
-        ['', (r) => (r.status === 'pending_approval' && isHR() ? btn('Approve', 'dec', `data-id="${r._id}" data-d="approve"`) + ' ' + btn('Reject', 'dec', `data-id="${r._id}" data-d="reject"`) : ['approved', 'on_hold'].includes(r.status) && isHR() ? btn('Publish to careers page', 'pub', `data-id="${r._id}" data-o="1"`) : r.status === 'open' && isHR() ? btn('Unpublish', 'pub', `data-id="${r._id}"`) + ' ' + btn('Close', 'close', `data-id="${r._id}"`) : '') + (r.candidates ? ' ' + btn('Pipeline', 'pipe', `data-id="${r._id}" data-t="${H(r.title)}"`) : '')]], reqs, { empty: 'No requisitions.' }), btn('Careers page', 'careers') + btn('New requisition', 'new', '', 'pri sm'))}
+      el.innerHTML = `<div class="xgrid">${panel('Open jobs', table([['Role', (r) => `<b>${H(r.title)}</b><div class="xmuted">${H(r.department || '')} · ${r.headcount} position${r.headcount > 1 ? 's' : ''}${r.grade ? ` · ${H(r.grade)}` : ''}</div>`], ['Candidates', (r) => r.candidates, 'r'], ['Status', (r) => st(r.status)],
+        ['', (r) => (r.status === 'pending_approval' && isHR() ? btn('Approve', 'dec', `data-id="${r._id}" data-d="approve"`) + ' ' + btn('Reject', 'dec', `data-id="${r._id}" data-d="reject"`) : ['approved', 'on_hold'].includes(r.status) && isHR() ? btn('Publish to careers page', 'pub', `data-id="${r._id}" data-o="1"`) : r.status === 'open' && isHR() ? btn('Unpublish', 'pub', `data-id="${r._id}"`) + ' ' + btn('Close', 'close', `data-id="${r._id}"`) : '') + (r.candidates ? ' ' + btn('Pipeline', 'pipe', `data-id="${r._id}" data-t="${H(r.title)}"`) : '')]], reqs, { empty: 'No requisitions.' }), btn('Careers page', 'careers') + btn('New job', 'new', '', 'pri sm'))}
         <div id="pipe"></div>
         ${panel('Grade bands', table([['Grade', (b) => `<b>${H(b.grade)}</b> <span class="xmuted">${H(b.title || '')}</span>`], ['Monthly package', (b) => `${AED(b.minFils)} – ${AED(b.maxFils)}`, 'r'], ['Min basic', (b) => `${b.basicPctMin}%`, 'r']], bands, { empty: 'Add grade bands so the agent and offers can check packages.' }), isHR() ? btn('Add / edit band', 'band') : '')}</div>`;
       on(el, {
-        new: () => formSheet('New requisition', [{ k: 'title', label: 'Job title', req: true }, { k: 'department', label: 'Department' }, { k: 'establishmentId', label: 'Establishment', type: 'select', options: estOpts() }, { k: 'headcount', label: 'Positions', type: 'number', value: 1 }, { k: 'grade', label: 'Grade', type: 'select', options: [['', '—'], ...bands.map((b) => [b.grade, b.grade])] }, { k: 'location', label: 'Location' }, { k: 'requirements', label: 'Key skills (comma separated, used for CV matching)', full: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 5 }], async (v) => { await C.api('/requisitions', { method: 'POST', body: { ...v, requirements: (v.requirements || '').split(',').map((x) => x.trim()).filter(Boolean) } }); C.toast('Sent for approval'); reload(); }, 'Submit for approval'),
+        new: () => formSheet('New job', [{ k: 'title', label: 'Job title', req: true }, { k: 'department', label: 'Department' }, { k: 'establishmentId', label: 'Establishment', type: 'select', options: estOpts() }, { k: 'headcount', label: 'Positions', type: 'number', value: 1 }, { k: 'grade', label: 'Grade', type: 'select', options: [['', '—'], ...bands.map((b) => [b.grade, b.grade])] }, { k: 'location', label: 'Location' }, { k: 'requirements', label: 'Key skills (comma separated, used for CV matching)', full: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 5 }], async (v) => { await C.api('/requisitions', { method: 'POST', body: { ...v, requirements: (v.requirements || '').split(',').map((x) => x.trim()).filter(Boolean) } }); C.toast('Sent for approval'); reload(); }, 'Submit for approval'),
         dec: async (d) => { await C.api(`/requisitions/${d.id}/decision`, { method: 'POST', body: { decision: d.d } }); reload(); },
         pub: async (d) => { const r = await C.api(`/requisitions/${d.id}/publish`, { method: 'POST', body: { open: !!d.o } }); if (d.o) C.toast('Published on your careers page'); reload(); return r; },
         close: async (d) => { await C.api(`/requisitions/${d.id}/close`, { method: 'POST' }); reload(); },
@@ -452,7 +437,7 @@ async function talent() {
           const p = await C.api(`/requisitions/${d.id}/pipeline`);
           $('#pipe', el).innerHTML = panel(`Pipeline · ${d.t}`, `<div class="kanban">${Object.entries(p).map(([stage, list]) => `<div class="kcol"><header><b>${H(stage)}</b><span class="kcount">${list.length}</span></header><div class="kcards">${list.map((a) => `<div class="kcard"><b>${H(a.name)}</b><div class="xmuted">${H(a.email || '')}</div>${a.profile?.match ? `<div class="xrow" style="margin-top:6px"><div class="xprog" style="flex:1"><i style="width:${a.profile.match.score}%"></i></div><small>${a.profile.match.score}</small></div><div class="xmuted" style="font-size:11px">${H((a.profile.match.reasons || []).slice(0, 3).join(' · '))}</div>` : ''}${stage === 'offer' || stage === 'interviewed' ? btn('Make offer', 'offerFor', `data-name="${H(a.name)}" data-email="${H(a.email || '')}" data-ap="${a._id}" data-req="${d.id}"`) : ''}</div>`).join('') || '<div class="kempty">—</div>'}</div></div>`).join('')}</div><p class="xmuted">Move candidates between stages from the Applicant tracker.</p>`);
         },
-        offerFor: (d) => offerForm({ candidateName: d.name, candidateEmail: d.email, applicantId: d.ap, requisitionId: d.req }, () => { C.toast('Offer drafted — see the Offers tab'); }),
+        offerFor: (d) => offerForm({ candidateName: d.name, candidateEmail: d.email, applicantId: d.ap, requisitionId: d.req }, () => { C.toast('Offer drafted — see Offers'); }),
       });
     }],
     ['offers', 'Offers', async (el, reload) => {
@@ -470,7 +455,7 @@ async function talent() {
       const [rev, goals] = await Promise.all([C.api('/reviews'), C.api('/goals')]);
       const goalRow = (g, depth = 0) => `<div style="padding:8px 0 8px ${depth * 22}px;border-bottom:1px solid var(--line)"><div class="xrow"><b style="flex:1">${depth ? '↳ ' : ''}${H(g.title)}</b><span class="xmuted">${H(g.ownerType === 'employee' ? g.employeeId?.fullName || '' : g.department || g.ownerType)}</span>${st(g.status)}<div class="xprog" style="width:120px"><i style="width:${g.progress}%"></i></div><small>${g.progress}%</small></div></div>${(g.children || []).map((c) => goalRow(c, depth + 1)).join('')}`;
       el.innerHTML = `<div class="xgrid">${panel('Reviews', table([['Employee', (r) => H(r.employeeId?.fullName)], ['Review', (r) => H(r.kind.replace(/_/g, ' '))], ['Due', (r) => d10(r.dueDate)], ['Feedback', (r) => `${r.submitted}/${r.reviewers.length}`, 'r'], ['Avg', (r) => (r.avgRating ?? '—'), 'r'], ['Status', (r) => st(r.status)], ['', (r) => (r.status !== 'completed' ? btn('Record outcome', 'out', `data-id="${r._id}"`) : `<span class="xmuted">${H(r.outcome?.recommendation || '')}</span>`)]], rev, { empty: 'No reviews scheduled.' }), btn('Start 360 review', 'r360', '', 'pri sm'))}
-        ${panel('Goals & OKRs', goals.tree.length ? goals.tree.map((g) => goalRow(g)).join('') : '<div class="empty">No goals yet. Start with a company goal, then cascade.</div>', btn('New goal', 'goal', '', 'pri sm'))}</div>`;
+        ${panel('Goals', goals.tree.length ? goals.tree.map((g) => goalRow(g)).join('') : '<div class="empty">No goals yet. Start with a company goal, then cascade.</div>', btn('New goal', 'goal', '', 'pri sm'))}</div>`;
       on(el, {
         out: (d) => formSheet('Review outcome', [{ k: 'rating', label: 'Overall rating (1–5)', type: 'number', min: 1, req: true }, { k: 'recommendation', label: 'Recommendation', type: 'select', options: [['confirm', 'Confirm (probation)'], ['extend', 'Extend probation'], ['promote', 'Promote'], ['pip', 'Improvement plan'], ['terminate', 'End employment'], ['none', 'No action']] }, { k: 'note', label: 'Note', type: 'textarea' }], async (v) => { await C.api(`/reviews/${d.id}/outcome`, { method: 'POST', body: v }); reload(); }),
         r360: async () => { const o = await empOpts(); formSheet('Start 360 review', [{ k: 'employeeId', label: 'Employee', type: 'select', options: o, req: true }, { k: 'cycle', label: 'Cycle', value: `${new Date().getFullYear()}-H2`, req: true }, { k: 'dueDate', label: 'Due', type: 'date', value: addDays(today(), 14), req: true }], async (v, s) => { const peers = $$('#peerSel option:checked', s).map((x) => x.value); await C.api('/reviews/360', { method: 'POST', body: { ...v, peerIds: peers } }); C.toast('Invitations sent'); reload(); }, 'Send invitations', `<div class="field"><label class="lbl" for="peerSel">Peers (hold Ctrl/⌘ to pick several)</label><select id="peerSel" multiple size="6">${o.map(([v, l]) => `<option value="${v}">${H(l)}</option>`).join('')}</select></div>`); },
@@ -581,8 +566,8 @@ async function platform() {
     }],
     ['rules', 'Rules registry', async (el, reload) => {
       const r = await C.api('/rules/registry');
-      el.innerHTML = `<div class="xgrid">${panel('Tenant rule versions', `<p class="xmuted">Change a statutory value for your organisation with an effective date. Drafts never affect payroll; a version must pass its tests and be approved by a second HR admin, then you apply it to an establishment.</p>` + table([['Pack', (v) => `<b>${H(v.packId)}</b> v${H(v.version)}`], ['Effective', (v) => `${H(v.effectiveFrom)}${v.effectiveTo ? ` → ${H(v.effectiveTo)}` : ''}`], ['Changes', (v) => `<code style="font-size:11px">${H(JSON.stringify(v.overrides))}</code>`], ['Tests', (v) => (v.lastTest ? st(v.lastTest.passed ? 'pass' : 'failed') : '<span class="xmuted">not run</span>')], ['Status', (v) => st(v.status)], ['', (v) => (v.status === 'draft' ? btn('Run tests', 'test', `data-id="${v._id}"`) + ' ' + btn('Preview impact', 'prev', `data-id="${v._id}"`) + ' ' + btn('Approve', 'ap', `data-id="${v._id}"`) : btn('Apply to establishment', 'apply', `data-p="${v.packId}::${C.tenantId()}"`))]], r.versions, { empty: 'No tenant versions; the code rule packs below apply.' }) + '<div id="rout"></div>', btn('New version', 'new', '', 'pri sm'))}
-        ${panel('Rule packs in code', table([['Pack', (p) => `<b>${H(p.id)}</b> v${H(p.version)}`], ['Status', (p) => st(p.status)], ['Source', (p) => `<span class="xmuted">${H(p.source)}</span>`], ['Gratuity', (p) => (p.gratuity ? `${p.gratuity.daysPerYearFirst5 ?? '—'}/${p.gratuity.daysPerYearAfter5 ?? '—'} days` : '')], ['Annual leave', (p) => (p.leave ? `${p.leave.annualDays} ${p.leave.annualDaysUnit || 'calendar'}` : '')]], r.codePacks))}</div>`;
+      el.innerHTML = `<div class="xgrid">${panel('Your own rule changes', `<p class="xmuted">Change a statutory value for your organisation with an effective date. Drafts never affect payroll; a version must pass its tests and be approved by a second HR admin, then you apply it to an establishment.</p>` + table([['Pack', (v) => `<b>${H(v.packId)}</b> v${H(v.version)}`], ['Effective', (v) => `${H(v.effectiveFrom)}${v.effectiveTo ? ` → ${H(v.effectiveTo)}` : ''}`], ['Changes', (v) => `<code style="font-size:11px">${H(JSON.stringify(v.overrides))}</code>`], ['Tests', (v) => (v.lastTest ? st(v.lastTest.passed ? 'pass' : 'failed') : '<span class="xmuted">not run</span>')], ['Status', (v) => st(v.status)], ['', (v) => (v.status === 'draft' ? btn('Run tests', 'test', `data-id="${v._id}"`) + ' ' + btn('Preview impact', 'prev', `data-id="${v._id}"`) + ' ' + btn('Approve', 'ap', `data-id="${v._id}"`) : btn('Apply to establishment', 'apply', `data-p="${v.packId}::${C.tenantId()}"`))]], r.versions, { empty: 'No tenant versions; the code rule packs below apply.' }) + '<div id="rout"></div>', btn('New version', 'new', '', 'pri sm'))}
+        ${panel('UAE rules built in', table([['Pack', (p) => `<b>${H(p.id)}</b> v${H(p.version)}`], ['Status', (p) => st(p.status)], ['Source', (p) => `<span class="xmuted">${H(p.source)}</span>`], ['Gratuity', (p) => (p.gratuity ? `${p.gratuity.daysPerYearFirst5 ?? '—'}/${p.gratuity.daysPerYearAfter5 ?? '—'} days` : '')], ['Annual leave', (p) => (p.leave ? `${p.leave.annualDays} ${p.leave.annualDaysUnit || 'calendar'}` : '')]], r.codePacks))}</div>`;
       on(el, {
         new: () => formSheet('New rule version', [{ k: 'packId', label: 'Base pack', type: 'select', options: r.codePacks.map((p) => [p.id, p.id]) }, { k: 'version', label: 'Version', value: `${new Date().getFullYear() + 1}.1`, req: true }, { k: 'effectiveFrom', label: 'Effective from', type: 'date', req: true }, { k: 'overrides', label: 'Changes (JSON)', type: 'textarea', rows: 5, req: true, value: '{\n  "leave": { "annualDays": 30 }\n}' }, { k: 'tests', label: 'Tests (JSON array)', type: 'textarea', rows: 4, value: '[{ "name": "annual leave", "input": { "path": "leave.annualDays" }, "expect": { "value": 30 } }]' }, { k: 'sourceRef', label: 'Legal source / reference', full: true }, { k: 'changeNote', label: 'Why', full: true }],
           async (v) => { await C.api('/rules/registry', { method: 'POST', body: { packId: v.packId, version: v.version, effectiveFrom: v.effectiveFrom, overrides: JSON.parse(v.overrides), testCases: JSON.parse(v.tests || '[]'), sourceRef: v.sourceRef, changeNote: v.changeNote } }); reload(); }, 'Save draft'),
@@ -701,54 +686,29 @@ async function eshift() {
   return screen('eshift', 'My shifts', 'Your published roster and attendance corrections.', [
     ['ros', 'Roster', async (el) => {
       const rows = await C.api('/me/roster');
-      el.innerHTML = panel('Next 4 weeks', rows.length ? `<div class="grid g4">${rows.map((r) => `<div class="xkpi" style="${r.shift ? `border-inline-start:4px solid ${r.shift.color}` : ''}"><span>${new Date(`${r.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span><b style="font-size:16px">${r.restDay ? 'Rest day' : r.shift ? H(r.shift.name) : '—'}</b><span>${r.shift ? r.shift.segments.map((s) => `${s.start}–${s.end}`).join(' + ') : ''}</span></div>`).join('')}</div>` : '<div class="empty">No published shifts yet. Your manager publishes the roster.</div>');
+      el.innerHTML = panel('Next 4 weeks', rows.length ? `<div class="grid g4">${rows.map((r) => `<div class="xkpi" style="${r.shift ? `border-inline-start:4px solid ${r.shift.color}` : ''}"><span>${new Date(`${r.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span><b style="font-size:16px">${r.restDay ? 'Rest day' : r.shift ? H(r.shift.name) : '—'}</b><span>${r.shift ? r.shift.segments.map((s) => `${s.start}–${s.end}`).join(' + ') : ''}</span></div>`).join('')}</div>` : '<div class="empty">No published shifts yet. Your manager publishes them.</div>');
     }],
     ['cor', 'Corrections', async (el, reload) => {
       const rows = await C.api('/me/attendance/disputes');
-      el.innerHTML = panel('Attendance corrections', table([['Date', (r) => H(r.date)], ['Request', (r) => `${H(r.kind.replace(/_/g, ' '))}<div class="xmuted">${H(r.reason)}</div>`], ['Status', (r) => st(r.status)], ['Change made', (r) => (r.edit ? `<span class="xmuted">${r.edit.before?.clockIn ? new Date(r.edit.before.clockIn).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : '—'} → ${r.edit.after?.clockIn ? new Date(r.edit.after.clockIn).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : '—'} in · by ${H(r.edit.by || '')}</span>` : `<span class="xmuted">${H(r.decisionNote || '')}</span>`)]], rows, { empty: 'No corrections requested.' }), btn('Request a correction', 'new', '', 'pri sm'));
-      on(el, { new: () => formSheet('Request a correction', [{ k: 'date', label: 'Date', type: 'date', value: addDays(today(), -1), req: true }, { k: 'kind', label: 'What happened', type: 'select', options: [['missed_punch', 'I forgot to clock in/out'], ['wrong_time', 'The time is wrong'], ['not_late', 'I was not late'], ['overtime_claim', 'Overtime not counted'], ['other', 'Other']] }, { k: 'requestedIn', label: 'Actual clock-in', type: 'time' }, { k: 'requestedOut', label: 'Actual clock-out', type: 'time' }, { k: 'reason', label: 'Explain', type: 'textarea', req: true }], async (v) => { await C.api('/me/attendance/disputes', { method: 'POST', body: v }); C.toast('Sent to your manager'); reload(); }, 'Send') });
+      el.innerHTML = panel('My corrections', table([['Date', (r) => H(r.date)], ['Request', (r) => `${H(r.kind.replace(/_/g, ' '))}<div class="xmuted">${H(r.reason)}</div>`], ['Status', (r) => st(r.status)], ['Change made', (r) => (r.edit ? `<span class="xmuted">${r.edit.before?.clockIn ? new Date(r.edit.before.clockIn).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : '—'} → ${r.edit.after?.clockIn ? new Date(r.edit.after.clockIn).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : '—'} in · by ${H(r.edit.by || '')}</span>` : `<span class="xmuted">${H(r.decisionNote || '')}</span>`)]], rows, { empty: 'No corrections requested.' }), btn('Fix my attendance', 'new', '', 'pri sm'));
+      on(el, { new: () => formSheet('Fix my attendance', [{ k: 'date', label: 'Date', type: 'date', value: addDays(today(), -1), req: true }, { k: 'kind', label: 'What happened', type: 'select', options: [['missed_punch', 'I forgot to clock in/out'], ['wrong_time', 'The time is wrong'], ['not_late', 'I was not late'], ['overtime_claim', 'Overtime not counted'], ['other', 'Other']] }, { k: 'requestedIn', label: 'Actual clock-in', type: 'time' }, { k: 'requestedOut', label: 'Actual clock-out', type: 'time' }, { k: 'reason', label: 'Explain', type: 'textarea', req: true }], async (v) => { await C.api('/me/attendance/disputes', { method: 'POST', body: v }); C.toast('Sent to your manager'); reload(); }, 'Send') });
     }],
   ]);
 }
 
-// ======================================================================= EMPLOYEE: VOICE ASSISTANT
-async function evoice() {
-  C.V(`<div class="xhead"><div><h1>Voice assistant</h1><p class="sub" style="margin:4px 0 0">Speak or type in English, العربية, हिन्दी, മലയാളം, اردو or Tagalog. Try “3 days annual leave from next Monday” or “salary certificate for Emirates NBD”.</p></div></div>
-    <div class="grid g2" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div class="panel" style="text-align:center"><button class="mic" id="mic" aria-label="Hold to talk">${C.icon(EXT_ICONS.evoice, 34)}</button><div class="xmuted" id="micMsg">Tap to start talking, tap again to send.</div>
-      <form id="cpf" class="xrow" style="margin-top:16px"><input id="cpq" style="flex:1" placeholder="Or type your request…"><button class="btn pri">Send</button></form></div>
-    <div class="panel"><div class="xsec"><h2>Conversation</h2></div><div id="cpLog" class="chat-log" aria-live="polite"></div></div></div>`);
-  const log = $('#cpLog');
-  const add = (who, html) => { log.insertAdjacentHTML('beforeend', `<div class="msg ${who === 'me' ? 'me' : ''}"><div class="bubble">${html}</div></div>`); log.scrollTop = log.scrollHeight; };
-  const answer = (r) => add('ai', `${H(r.reply)}${r.pdfUrl ? `<div style="margin-top:8px"><button class="btn sm" data-pdf="${H(r.pdfUrl.replace('/api', ''))}">Download PDF</button></div>` : ''}`);
-  log.onclick = (e) => { const b = e.target.closest('[data-pdf]'); if (b) C.openFile(b.dataset.pdf); };
-  try { (await C.api('/me/copilot/history')).slice(0, 6).reverse().forEach((m) => { add('me', H(m.text)); add('ai', H(m.reply || '')); }); } catch { /* optional */ }
-  $('#cpf').onsubmit = async (e) => { e.preventDefault(); const q = $('#cpq').value.trim(); if (!q) return; $('#cpq').value = ''; add('me', H(q)); try { answer(await C.api('/me/copilot', { method: 'POST', body: { text: q } })); } catch (err) { add('ai', `<span class="err">${H(err.message)}</span>`); } };
-  let rec, chunks = [];
-  $('#mic').onclick = async () => {
-    const mic = $('#mic'), msg = $('#micMsg');
-    if (rec?.state === 'recording') { rec.stop(); return; }
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { msg.textContent = 'Voice is not supported in this browser. Type instead.'; return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); chunks = [];
-      rec = new MediaRecorder(stream); rec.ondataavailable = (e) => chunks.push(e.data);
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop()); mic.classList.remove('rec'); msg.textContent = 'Listening to your note…';
-        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        const b64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
-        try { const r = await C.api('/me/copilot/voice', { method: 'POST', body: { audio: b64, mime: (blob.type || 'audio/webm').split(';')[0] } }); add('me', `🎙 ${H(r.transcript)}`); answer(r); msg.textContent = 'Tap to talk again.'; } catch (err) { msg.textContent = err.message; }
-      };
-      rec.start(); mic.classList.add('rec'); msg.textContent = 'Recording… tap to send.';
-      setTimeout(() => rec?.state === 'recording' && rec.stop(), 60000);
-    } catch { msg.textContent = 'Microphone permission was denied.'; }
-  };
-}
-
 // ======================================================================= install
+// page id in nav.js → the screen above and the part of it to show
+const VIEWS = {
+  loans: [payplus, 'loans'], ot: [payplus, 'ot'], air: [payplus, 'air'], acc: [payplus, 'acc'], paypolicy: [payplus, 'pol'],
+  shifts: [timeplus, 'roster'], shifttypes: [timeplus, 'shifts'], holidays: [timeplus, 'hol'], fix: [timeplus, 'corr'], facecfg: [timeplus, 'face'], devices: [timeplus, 'dev'],
+  claims: [people, 'exp'], cases: [people, 'visa'], insure: [people, 'ins'], gear: [people, 'assets'], family: [people, 'deps'],
+  aihire: [talent, 'agent'], jobs: [talent, 'req'], offers: [talent, 'offers'], perf: [talent, 'perf'], surveys: [talent, 'eng'],
+  renewals: [insights, 'fc'], retention: [insights, 'attr'], hirefine: [insights, 'nafis'],
+  rep: [platform, 'rep'], api: [platform, 'api', 'con'], rules: [platform, 'rules'], system: [platform, 'jobs'], privacy: [platform, 'set'],
+  eclaims: [eservices, 'exp'], eloans: [eservices, 'money'], einsure: [eservices, 'ins'], ethings: [eservices, 'things'],
+  egoals: [egrowth, 'goals'], efeed: [egrowth, 'fb'], ethanks: [egrowth, 'rec'], esurveys: [egrowth, 'surv'], eshift: [eshift, 'ros'], efix: [eshift, 'cor'],
+};
 export function installExt(ctx) {
   C = ctx;
-  Object.assign(ctx.views, { payplus, timeplus, people, talent, insights, platform, eservices, egrowth, eshift, evoice });
-  ctx.STAFF_MODS.splice(ctx.STAFF_MODS.indexOf('audit') >= 0 ? ctx.STAFF_MODS.indexOf('audit') : ctx.STAFF_MODS.length, 0, ...EXT_STAFF);
-  ctx.EMP_MODS.splice(ctx.EMP_MODS.indexOf('eai') >= 0 ? ctx.EMP_MODS.indexOf('eai') : ctx.EMP_MODS.length, 0, ...EXT_EMP);
-  Object.assign(ctx.ICONS, EXT_ICONS);
-  Object.assign(ctx.T.en, EXT_LABELS.en); Object.assign(ctx.T.ar, EXT_LABELS.ar);
+  for (const [id, [render, ...tabs]] of Object.entries(VIEWS)) ctx.views[id] = () => { part = { id, tabs }; return render(); };
 }
