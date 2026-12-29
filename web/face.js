@@ -245,15 +245,16 @@ async function gate(direction) {
   return verify(direction);
 }
 
-async function mountCard(el) {
+async function mountCard(el, { onlyIfMissing } = {}) {
   if (!el) return;
   let st; try { st = await C.api('/me/face', { fresh: true }); } catch { return; }
   if (st.enrolled || st.required) warm();
+  if (onlyIfMissing && st.enrolled) { el.innerHTML = ''; return; }
   const when = st.lastVerifiedAt ? `Last used ${new Date(st.lastVerifiedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : st.enrolledAt ? `Set up ${new Date(st.enrolledAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
   el.innerHTML = `<div class="panel fid-banner ${st.enrolled ? 'on' : ''}">
     <span class="fid-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9.5 16a4 4 0 0 0 5 0"/></svg></span>
     <div class="fid-txt"><b>${st.enrolled ? 'Face ID is on' : st.required ? 'Set up Face ID to clock in' : 'Clock in with Face ID'}</b>
-      <small>${st.enrolled ? `${C.esc(when)} · clock-ins are matched to your face, no selfie needed` : 'A one-time 360° scan with this camera. No fingerprint machine needed.'}</small></div>
+      <small>${st.enrolled ? `${C.esc(when)} · clock-ins are matched to your face, no selfie needed` : 'Takes about 20 seconds with this camera. No selfie or fingerprint after that.'}</small></div>
     <div class="fid-btns">${st.enrolled ? '<button class="btn sm" data-f="re">Rescan</button><button class="btn sm" data-f="rm">Remove</button>' : '<button class="btn pri sm" data-f="set">Set up Face ID</button>'}</div></div>`;
   el.onclick = async (e) => {
     const b = e.target.closest('[data-f]'); if (!b) return;
@@ -261,47 +262,13 @@ async function mountCard(el) {
       if (st.required) { C.toast('Face ID is required by your company. Use Rescan to update it.'); return; }
       await C.api('/me/face', { method: 'DELETE' }).catch((x) => C.toast(x.message)); C.toast('Face ID removed'); return mountCard(el);
     }
-    if (await enroll()) { C.toast('Face ID saved'); mountCard(el); }
+    if (await enroll()) { C.toast('Face ID saved'); mountCard(el, { onlyIfMissing }); }
   };
 }
 
-// After sign-in, employees without Face ID get a one-time prompt (once per browser session).
-const STAFF = ['owner', 'hr_admin', 'payroll_maker', 'payroll_checker', 'manager'];
-function promptSheet(required) {
-  return new Promise((resolve) => {
-    const sh = document.createElement('div'); sh.className = 'sheet';
-    sh.innerHTML = `<div class="sheet-card panel fid-card" role="dialog" aria-modal="true" aria-label="Set up Face ID">
-      <div class="fid-intro" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9.5 16a4 4 0 0 0 5 0"/></svg></div>
-      <div class="fid-head"><h2>Set up Face ID</h2><p>${required ? 'Your company uses Face ID for attendance. ' : ''}Clock in and out with a glance, no fingerprint machine or selfie needed. It takes about 20 seconds.</p></div>
-      <div class="fid-actions"><button class="btn" data-x="later">Later</button><button class="btn pri" data-x="go">Set up now</button></div></div>`;
-    document.body.appendChild(sh);
-    const done = (v) => { sh.remove(); resolve(v); };
-    sh.querySelector('[data-x=later]').onclick = () => done(false);
-    sh.querySelector('[data-x=go]').onclick = () => done(true);
-  });
-}
-async function maybePrompt() {
-  let u; try { if (!localStorage.getItem('wasl_token')) return false; u = JSON.parse(localStorage.getItem('wasl_user') || 'null'); } catch { return false; }
-  if (!u) return false;
-  if ((u.roles || []).some((r) => STAFF.includes(r))) return true; // HR/staff: nothing to prompt
-  try { if (sessionStorage.getItem('wasl_face_prompted')) return true; sessionStorage.setItem('wasl_face_prompted', '1'); } catch { /* ignore */ }
-  let st; try { st = await C.api('/me/face', { fresh: true }); } catch { return true; }
-  if (st.enrolled) { warm(); return true; }
-  warm();
-  if (await promptSheet(st.required) && await enroll()) {
-    C.toast('Face ID saved. Use it from Attendance when you clock in.');
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-  }
-  return true;
-}
-const watch = async () => { if (!(await maybePrompt())) setTimeout(watch, 1500); };
-/** Called on sign-out so the next person to sign in on this page gets their own prompt. */
-function reset() { try { sessionStorage.removeItem('wasl_face_prompted'); } catch { /* ignore */ } setTimeout(watch, 1500); }
+function reset() { /* nothing is kept between sign-ins */ }
 function init(ctx) {
   C = ctx;
-  // runs on load (already signed in) and keeps watching until the person signs in
-  setTimeout(watch, 1200);
-  window.addEventListener('storage', () => { try { if (!localStorage.getItem('wasl_token')) sessionStorage.removeItem('wasl_face_prompted'); } catch { /* ignore */ } });
 }
 
 /** HR scans an employee in person (for staff who only use the shared tablet). */
@@ -310,7 +277,6 @@ async function hrEnroll(employeeId, name) {
   if (ok) C.toast(`Face ID saved for ${name}`);
   return ok;
 }
-window.waslKioskLink = () => { try { localStorage.setItem('wasl_tab_timeplus', 'face'); } catch { /* ignore */ } document.querySelector('[data-tab="face"]')?.click(); };
 
 /** Scan a face without signing in (used to verify identity for a password reset). */
 const capture = (title, sub) => verify('in', { capture: true, title, sub });

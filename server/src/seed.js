@@ -210,26 +210,30 @@ await runWithTenant({ tenantId: String(tenant._id) }, async () => {
   const now = new Date();
   const per = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
   const thisP = per(now), prevP = per(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
+  const olderP = per(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)));
   const prevInputs = { 'Ahmed Khan': { overtimeFils: 40000 }, 'Grace Okafor': { overtimeFils: 37000 } };
+  const olderInputs = { 'Ahmed Khan': { overtimeFils: 15000, unpaidLeaveDays: 1 }, 'Grace Okafor': { commissionFils: 60000 } }; // so “why did my pay change?” has a real answer
   const prevLines = emps.map((e) => ({ ...calculateLine(e, prevInputs[e.fullName]), employeeName: e.fullName, held: false }));
   await PayrollRun.create({
     establishmentId: est._id, period: prevP, status: 'paid', locked: true, rulePack: 'UAE-MAINLAND@2026.1',
     lines: prevLines,
     totals: { grossFils: prevLines.reduce((a, l) => a + l.grossFils, 0), netFils: prevLines.reduce((a, l) => a + l.netFils, 0), heldFils: 0 },
   });
-  // Older paid runs (totals only) so the dashboard trend has 12 months of history
+  const olderLines = emps.map((e) => ({ ...calculateLine(e, olderInputs[e.fullName]), employeeName: e.fullName, held: false }));
+  // Older paid runs (totals only, except two months ago) so the dashboard trend has 12 months of history
   const prevNet = prevLines.reduce((a, l) => a + l.netFils, 0);
   const prevGross = prevLines.reduce((a, l) => a + l.grossFils, 0);
   for (let k = 2; k <= 11; k++) {
     const f = 1 - k * 0.0085 + (k % 3 === 0 ? 0.004 : 0); // gentle growth with a little noise
     await PayrollRun.create({
       establishmentId: est._id, period: per(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 1))),
-      status: 'paid', locked: true, rulePack: 'UAE-MAINLAND@2026.1', lines: [],
-      totals: { grossFils: Math.round(prevGross * f), netFils: Math.round(prevNet * f), heldFils: 0 },
+      status: 'paid', locked: true, rulePack: 'UAE-MAINLAND@2026.1', lines: k === 2 ? olderLines : [],
+      totals: k === 2 ? { grossFils: olderLines.reduce((a, l) => a + l.grossFils, 0), netFils: olderLines.reduce((a, l) => a + l.netFils, 0), heldFils: 0 } : { grossFils: Math.round(prevGross * f), netFils: Math.round(prevNet * f), heldFils: 0 },
     });
   }
 
   await PayrollInput.create([
+    ...[[prevP, prevInputs], [olderP, olderInputs]].flatMap(([period, all]) => Object.entries(all).map(([n, x]) => ({ employeeId: by(n)._id, period, ...x }))),
     { employeeId: by('Ahmed Khan')._id, period: thisP, overtimeFils: 42000 },
     { employeeId: by('Grace Okafor')._id, period: thisP, overtimeFils: 126000 },
     { employeeId: by('Joseph Dela Cruz')._id, period: thisP, unpaidLeaveDays: 2 },

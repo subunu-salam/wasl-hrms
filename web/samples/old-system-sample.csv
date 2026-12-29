@@ -1,0 +1,21 @@
+Employee ID,First Name,Last Name,Citizenship,Designation,Department,Reporting To,Date of joining,Basic (AED),HRA,Conveyance Allowance,Site Allw,OT Amount,LOP Days,Net Pay,Bank IBAN
+GT-2001,Layla,Haddad,Jordan,Operations Manager,Operations,,03-Jan-2017,"9,000.00","4,500.00","1,500.00","0.00","0.00",0,"15,000.00",AE330330000000007700100
+GT-2002,Imran,Sheikh,Pakistan,Warehouse Supervisor,Warehouse,GT-2001,04-Jun-2018,"4,200.00","2,100.00","700.00","0.00","0.00",0,"7,000.00",AE040330000000007700137
+GT-2003,Joseph,Mathew,India,Accountant,Finance,GT-2001,05-Nov-2019,"6,000.00","3,000.00","1,000.00","0.00","0.00",0,"10,000.00",AE720330000000007700174
+GT-2004,Maricel,Santos,Philippines,Customer Service Lead,Support,GT-2001,06-Apr-2020,"4,500.00","2,200.00","800.00","0.00","0.00",0,"7,500.00",AE430330000000007700211
+GT-2005,Rashid,Karim,Bangladesh,Forklift Operator,Warehouse,GT-2002,07-Sep-2021,"2,000.00","800.00","400.00","0.00","260.00",0,"3,460.00",AE140330000000007700248
+GT-2006,Sanjay,Patil,India,Storekeeper,Warehouse,GT-2002,08-Feb-2022,"2,200.00","900.00","400.00","0.00","280.00",0,"3,780.00",AE820330000000007700285
+GT-2007,Omar,Farouk,Egypt,Delivery Driver,Warehouse,GT-2002,09-Jul-2023,"2,300.00","900.00","500.00","0.00","300.00",0,"4,000.00",AE530330000000007700322
+GT-2008,Grace,Mwangi,Kenya,Support Agent,Support,GT-2004,10-Dec-2024,"3,000.00","1,500.00","500.00","0.00","0.00",2,"4,677.42",AE240330000000007700359
+GT-2009,Bilal,Hussain,Pakistan,Delivery Driver,Warehouse,GT-2002,11-May-2017,"2,300.00","900.00","500.00","0.00","340.00",0,"4,040.00",AE920330000000007700396
+GT-2010,Anita,Nair,India,Payroll Officer,Finance,GT-2003,12-Oct-2018,"5,000.00","2,500.00","800.00","0.00","0.00",0,"8,300.00",AE630330000000007700433
+GT-2011,Khalid,Al Mansoori,United Arab Emirates,Business Development Officer,Sales,GT-2001,13-Mar-2019,"9,500.00","3,500.00","1,500.00","0.00","0.00",0,"14,500.00",AE340330000000007700470
+GT-2012,Tomas,Reyes,Philippines,Sales Executive,Sales,GT-2011,14-Aug-2020,"4,000.00","2,000.00","900.00","0.00","0.00",0,"6,900.00",AE050330000000007700507
+GT-2013,Fatima,Zahra,Morocco,Sales Executive,Sales,GT-2011,15-Jan-2021,"4,000.00","2,000.00","900.00","0.00","0.00",0,"6,900.00",AE730330000000007700544
+GT-2014,Deepak,Rana,Nepal,Warehouse Helper,Warehouse,GT-2002,16-Jun-2022,"1,500.00","600.00","300.00","0.00","0.00",0,"2,400.00",AE440330000000007700582
+GT-2015,Peter,Okafor,Nigeria,Security Coordinator,Operations,GT-2001,17-Nov-2023,"3,200.00","1,500.00","500.00","0.00","0.00",0,"5,200.00",AE150330000000007700618
+GT-2016,Sunita,Gurung,Nepal,Office Assistant,Operations,GT-2001,,"1,800.00","700.00","300.00","0.00","0.00",0,"2,800.00",AE830330000000007700655
+GT-2017,Ali,Raza,Pakistan,Site Technician,Operations,GT-2001,19-Sep-2017,"3,500.00","1,500.00","600.00","450.00","0.00",0,"6,050.00",AE540330000000007700692
+GT-2018,Mohan,Lal,India,Site Technician,Operations,GT-2001,20-Feb-2018,"3,500.00","1,500.00","600.00","450.00","0.00",0,"6,050.00",AE250330000000007700729
+GT-2019,Jenny,Cruz,Philippines,Receptionist,Support,GT-2004,21-Jul-2019,"2,800.00","1,300.00","400.00","0.00","0.00",0,"4,500.00",AE930330000000007700766
+GT-2020,Yousef,Saleh,Syria,IT Support,Operations,GT-2001,22-Dec-2020,"4,800.00","2,400.00","800.00","0.00","0.00",0,"8,000.00",AE640330000000007700803

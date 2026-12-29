@@ -17,9 +17,11 @@ import { evaluateRequest, leaveDeductionDays } from '../lib/leave.js';
 import { Tenant } from '../models/index.js';
 import { verifyTotp } from '../lib/totp.js';
 import { decryptField } from '../lib/fieldcrypt.js';
+import { teamIds, teamFilter, assertTeam, seesPay, withoutPay } from '../lib/scope.js';
 
 const r = Router();
 const DAY = 86400000;
+const PAYROLL = requireRole('payroll_maker', 'payroll_checker', 'hr_admin'); // pay figures are never open to line managers
 const daysUntil = (d) => Math.ceil((new Date(d) - Date.now()) / DAY);
 
 // ---------------- Auth ----------------
@@ -68,8 +70,10 @@ r.get('/employees', ah(async (req, res) => {
   const q = {};
   if (req.query.establishmentId) q.establishmentId = req.query.establishmentId;
   if (req.query.status) q.status = req.query.status;
+  Object.assign(q, await teamFilter(req, '_id'));
   const list = await Employee.find(q).select('+bank.iban').sort({ fullName: 1 }).lean();
-  res.json(list.map((e) => ({ ...empPublic(e), ibanValid: isValidUaeIban(e.bank?.iban) })));
+  const pay = seesPay(req.user);
+  res.json(list.map((e) => (pay ? { ...empPublic(e), ibanValid: isValidUaeIban(e.bank?.iban) } : withoutPay(e))));
 }));
 
 const empInput = z.object({
@@ -108,7 +112,7 @@ r.patch('/employees/:id/bank', requireRole('hr_admin'), ah(async (req, res) => {
 // ---------------- Documents ----------------
 r.get('/documents/expiring', ah(async (req, res) => {
   const within = Number(req.query.days || 90);
-  const docs = await ComplianceDocument.find({ expiryDate: { $lte: new Date(Date.now() + within * DAY) } }).populate('employeeId', 'fullName').populate('establishmentId', 'name').sort({ expiryDate: 1 }).lean();
+  const docs = await ComplianceDocument.find({ expiryDate: { $lte: new Date(Date.now() + within * DAY) }, ...(await teamFilter(req)) }).populate('employeeId', 'fullName').populate('establishmentId', 'name').sort({ expiryDate: 1 }).lean();
   res.json(docs.map((d) => ({ ...d, holder: d.employeeId?.fullName || d.establishmentId?.name, daysLeft: daysUntil(d.expiryDate) })));
 }));
 
@@ -124,7 +128,7 @@ r.post('/documents/:id/renewal', requireRole('hr_admin'), ah(async (req, res) =>
 
 // ---------------- Leave ----------------
 r.get('/leave', ah(async (req, res) => {
-  const q = req.query.status ? { status: req.query.status } : {};
+  const q = { ...(req.query.status ? { status: req.query.status } : {}), ...(await teamFilter(req)) };
   const list = await LeaveRequest.find(q).populate('employeeId', 'fullName department').sort({ startDate: 1 }).lean();
   // overlap detection within the same department
   const approvedOrPending = list.filter((l) => ['pending', 'approved'].includes(l.status));
@@ -142,6 +146,7 @@ r.post('/leave', ah(async (req, res) => {
   if (!employeeId) return res.status(400).json({ error: 'Choose an employee.' });
   const employee = await Employee.findById(employeeId).lean();
   if (!employee) return res.status(404).json({ error: 'Employee not found' });
+  if (!selfOnly && String(employeeId) !== String(req.user.employeeId)) await assertTeam(req, employeeId);
   const est = await Establishment.findById(employee.establishmentId).lean();
   const existing = await LeaveRequest.find({ employeeId }).lean();
   const ev = evaluateRequest({ employee, request: b, existing, rulePackId: est?.rulePackId });
@@ -156,6 +161,7 @@ r.post('/leave/:id/decision', requireRole('hr_admin', 'manager'), ah(async (req,
   const { decision } = z.object({ decision: z.enum(['approved', 'rejected']) }).parse(req.body);
   const lr = await LeaveRequest.findById(req.params.id);
   if (!lr || lr.status !== 'pending') return res.status(400).json({ error: 'Only pending requests can be decided.' });
+  await assertTeam(req, lr.employeeId);
   lr.status = decision; lr.decidedBy = req.user.id; lr.decidedAt = new Date();
   await lr.save();
   await audit(req, `leave.${decision}`, 'LeaveRequest', lr._id, { status: 'pending' }, { status: decision });
@@ -206,8 +212,8 @@ r.post('/payroll/runs', requireRole('payroll_maker', 'hr_admin'), ah(async (req,
   res.json(run);
 }));
 
-r.get('/payroll/runs', ah(async (req, res) => res.json(await PayrollRun.find(req.query.type ? { type: req.query.type } : {}).select('-lines').sort({ period: -1, runNo: 1 }).lean())));
-r.get('/payroll/runs/:id', ah(async (req, res) => res.json(await PayrollRun.findById(req.params.id).lean())));
+r.get('/payroll/runs', PAYROLL, ah(async (req, res) => res.json(await PayrollRun.find(req.query.type ? { type: req.query.type } : {}).select('-lines').sort({ period: -1, runNo: 1 }).lean())));
+r.get('/payroll/runs/:id', PAYROLL, ah(async (req, res) => res.json(await PayrollRun.findById(req.params.id).lean())));
 
 async function buildPreflight(run) {
   const est = await Establishment.findById(run.establishmentId).lean();
@@ -223,7 +229,7 @@ async function buildPreflight(run) {
   return { ...pf, checks: [...pf.checks, ...warnings] };
 }
 
-r.get('/payroll/runs/:id/preflight', ah(async (req, res) => {
+r.get('/payroll/runs/:id/preflight', PAYROLL, ah(async (req, res) => {
   const run = await PayrollRun.findById(req.params.id).lean();
   if (!run) return res.status(404).json({ error: 'Payroll run not found' });
   const pf = await buildPreflight(run);
@@ -270,7 +276,7 @@ r.post('/payroll/runs/:id/sif', requireRole('payroll_maker', 'payroll_checker', 
 }));
 
 // ---------------- Compliance ----------------
-r.get('/compliance/emiratisation', ah(async (req, res) => {
+r.get('/compliance/emiratisation', PAYROLL, ah(async (req, res) => {
   const ests = await Establishment.find().lean();
   const out = [];
   for (const est of ests) {
@@ -280,9 +286,9 @@ r.get('/compliance/emiratisation', ah(async (req, res) => {
   res.json(out);
 }));
 
-r.get('/compliance/nafis', ah(async (req, res) => res.json(nafisScenario({ grossWageFils: toFils(req.query.wage || '6500') }))));
+r.get('/compliance/nafis', PAYROLL, ah(async (req, res) => res.json(nafisScenario({ grossWageFils: toFils(req.query.wage || '6500') }))));
 
-r.post('/compliance/gratuity', ah(async (req, res) => {
+r.post('/compliance/gratuity', PAYROLL, ah(async (req, res) => {
   const b = z.object({ employeeId: z.string(), lastWorkingDate: z.string(), unpaidLeaveDays: z.number().int().min(0).default(0), scheme: z.string().optional() }).parse(req.body);
   const emp = await Employee.findById(b.employeeId).lean();
   if (!emp) return res.status(404).json({ error: 'Employee not found' });
@@ -294,7 +300,17 @@ r.post('/compliance/gratuity', ah(async (req, res) => {
 }));
 
 // ---------------- Dashboard ----------------
+const expiryText = (d) => { const n = daysUntil(d.expiryDate), what = d.docType.replace(/_/g, ' '); return n < 0 ? `${what} expired ${-n} day${n === -1 ? '' : 's'} ago` : n === 0 ? `${what} expires today` : `${what} expires in ${n} day${n === 1 ? '' : 's'}`; };
 r.get('/dashboard', ah(async (req, res) => {
+  const team = await teamIds(req);
+  if (team) { // line manager: their own team, no pay or company-level figures
+    const soon = await ComplianceDocument.find({ employeeId: { $in: team }, expiryDate: { $lte: new Date(Date.now() + 30 * DAY) } }).populate('employeeId', 'fullName').sort({ expiryDate: 1 }).lean();
+    const [headcount, waiting] = await Promise.all([Employee.countDocuments({ _id: { $in: team }, status: 'active' }), LeaveRequest.countDocuments({ employeeId: { $in: team }, status: 'pending' })]);
+    return res.json({ scope: 'team', headcount, expiringCount: soon.length, pendingLeave: waiting, actions: [
+      ...(waiting ? [{ severity: 'info', text: `${waiting} leave request(s) waiting for a decision`, go: 'approvals' }] : []),
+      ...soon.slice(0, 3).map((d) => ({ severity: daysUntil(d.expiryDate) <= 14 ? 'bad' : 'warn', text: `${d.employeeId?.fullName}: ${expiryText(d)}`, go: 'docs' })),
+    ] });
+  }
   const [headcount, nationals, expiring, pendingLeave, lastRun, emi] = await Promise.all([
     Employee.countDocuments({ status: 'active' }),
     Employee.countDocuments({ status: 'active', isUaeNational: true }),
@@ -306,11 +322,11 @@ r.get('/dashboard', ah(async (req, res) => {
   const actions = [];
   const held = lastRun?.lines.filter((l) => l.held) || [];
   if (held.length) actions.push({ severity: 'bad', text: `WPS file blocked: ${held.length} salary line(s) held (${held.map((l) => l.employeeName).join(', ')})`, go: 'pay' });
-  for (const d of expiring.slice(0, 3)) actions.push({ severity: daysUntil(d.expiryDate) <= 14 ? 'bad' : 'warn', text: `${d.employeeId?.fullName || d.establishmentId?.name}: ${d.docType.replace(/_/g, ' ')} expires in ${daysUntil(d.expiryDate)} days`, go: 'docs' });
+  for (const d of expiring.slice(0, 3)) actions.push({ severity: daysUntil(d.expiryDate) <= 14 ? 'bad' : 'warn', text: `${d.employeeId?.fullName || d.establishmentId?.name}: ${expiryText(d)}`, go: 'docs' });
   for (const a of emi.items.filter((x) => x.gap > 0)) actions.push({ severity: 'warn', text: `Emiratisation: ${a.qualifyingCount} of ${a.required} qualifying UAE nationals`, go: 'emi' });
   const spikes = lastRun?.lines.filter((l) => l.flags.some((f) => f.code === 'VARIABLE_SPIKE' || f.code === 'VARIABLE_HIGH')) || [];
   for (const s of spikes) actions.push({ severity: 'warn', text: `${s.employeeName}: unusual variable pay this month. Confirm before payroll.`, go: 'pay' });
-  if (pendingLeave) actions.push({ severity: 'info', text: `${pendingLeave} leave request(s) waiting for a decision`, go: 'leave' });
+  if (pendingLeave) actions.push({ severity: 'info', text: `${pendingLeave} leave request(s) waiting for a decision`, go: 'approvals' });
   res.json({ headcount, nationals, expiringCount: expiring.length, exposureFils: emi.exposureFils, lastRun: lastRun && { id: lastRun._id, period: lastRun.period, status: lastRun.status, totals: lastRun.totals }, actions });
 }));
 
@@ -329,6 +345,10 @@ r.post('/agent/:id/execute', ah(async (req, res) => {
   const run = await AgentRun.findById(req.params.id);
   if (!run || run.status !== 'proposed') return res.status(400).json({ error: 'This proposal was already handled or has expired.' });
   if (String(run.userId) !== req.user.id) return res.status(403).json({ error: 'Only the person who issued the command can approve it.' });
+  if (isStaff(req.user) && !req.user.roles.some((x) => ['hr_admin', 'owner'].includes(x))) { // managers and payroll: leave for their own team only
+    if (run.intent !== 'leave') return res.status(403).json({ error: 'Only HR can do this.' });
+    await assertTeam(req, run.proposal?.params?.employeeId);
+  }
   if (!isStaff(req.user)) {
     if (run.intent === 'hire') return res.status(403).json({ error: 'Only HR can hire.' });
     if (run.proposal?.params?.employeeId && String(run.proposal.params.employeeId) !== String(req.user.employeeId)) return res.status(403).json({ error: 'You can only make requests for yourself.' });

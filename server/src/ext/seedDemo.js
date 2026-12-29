@@ -29,6 +29,24 @@ export async function seedExtDemo() {
   const checker = await User.findOne({ email: 'checker@alnoor.demo' }).lean();
   const ahmed = by('Ahmed Khan'), grace = by('Grace Okafor');
 
+  // ---------- reporting lines (company tree and manager access) ----------
+  const LEADS = { 'Sara Al Mansoori': ['Rashid Al Suwaidi', 'Priya Menon', 'Fatima Al Hashmi', 'Daniel Mensah', 'James Whitfield', 'Neha Kapoor', 'Fiona Murphy'], 'Rashid Al Suwaidi': ['Joseph Dela Cruz', 'Rohan Fernandes', 'Hana Kim', 'Samir Haddad', 'Elena Rossi', 'Ali Hamdan'], 'Samir Haddad': ['Ana Petrova', 'Zainab Yusuf', 'Ramesh Babu', 'Prakash Rai'], 'James Whitfield': ['Wei Chen', 'Ahmad Kassem'] };
+  const DEPT_LEAD = { Warehouse: 'Joseph Dela Cruz', Logistics: 'Rohan Fernandes', Sales: 'Daniel Mensah', Finance: 'Priya Menon', HR: 'Fatima Al Hashmi', Operations: 'Rashid Al Suwaidi' };
+  const has = (n) => emps.find((e) => e.fullName === n);
+  for (const e of emps) {
+    const boss = Object.keys(LEADS).find((k) => LEADS[k].includes(e.fullName)) || (e.fullName === 'Sara Al Mansoori' ? null : DEPT_LEAD[e.department]);
+    const m = boss && boss !== e.fullName && has(boss); if (m) await Employee.updateOne({ _id: e._id }, { $set: { managerId: m._id } });
+  }
+
+  // ---------- policies & leaving checklist ----------
+  await X.PolicyDoc.insertMany([
+    { title: 'Annual leave', titleAr: 'الإجازة السنوية', category: 'Leave', mustConfirm: true, updatedBy: admin?._id, body: 'You earn 30 calendar days of paid annual leave for each full year of work.\n\nAsk at least 14 days before you want to go. Your manager answers within 3 working days.\n\nIf two people in the same team ask for the same dates, the first request is considered first.', confirmations: [{ employeeId: grace._id, version: 1, at: d(-4) }] },
+    { title: 'Clocking in and out', category: 'Time', updatedBy: admin?._id, body: 'Clock in when you arrive and clock out when you leave.\n\nIf you forget, open My time, then Fix attendance, on the same day.\n\nNever clock in for someone else.' },
+    { title: 'Expense claims', category: 'Pay', updatedBy: admin?._id, body: 'Send your claim with a photo of the receipt within 30 days.\n\nYour manager approves first, then finance. Approved claims are paid with your next salary.' },
+    { title: 'Summer midday break', category: 'Safety', mustConfirm: true, updatedBy: admin?._id, body: 'From 15 June to 15 September, nobody works outdoors in direct sun between 12:30 and 15:00.\n\nUse the shaded rest area and drink water. Tell your supervisor at once if you feel unwell.' },
+  ]);
+  if (has('Mark Villanueva')) await X.LeavingCase.create({ employeeId: has('Mark Villanueva')._id, lastDay: ymd(16), reason: 'Resignation', previousStatus: 'active', createdBy: admin?._id, ticks: [{ key: 'handover', done: true, by: admin?._id, at: d(-1) }] });
+
   // ---------- settings ----------
   await X.PayrollPolicy.create({ varianceThresholdPct: 15, reportingCurrencies: ['AED', 'USD', 'INR', 'PHP'], overtimeRequiresApproval: true, restDays: [0], standardHoursPerDay: 8 });
   await X.FeatureSettings.create({ attritionInsights: { enabled: true, individualScores: false, reviewedForBias: true, minGroupSize: 3 } });

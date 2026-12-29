@@ -15,7 +15,7 @@ Node.js + Express + MongoDB, plain-JS web client with English/Arabic (RTL), Dock
 | Maker-checker | Maker submits, a *different* checker approves; approval re-verifies inputs (hash) and locks the run |
 | Emiratisation | Tier 1/Tier 2 detection, qualifying-national checks (full-time, pension, AED 6,000, WPS), fine exposure, NAFIS scenario |
 | Gratuity (EOSB) | Art. 51 formula with cap, unpaid-leave exclusion, DEWS path, full calculation trace |
-| Document radar | Expiry list with severity; open a renewal case with steps |
+| Visas & IDs | Expiry list with severity; open a renewal case with steps |
 | Leave | Requests, approve/reject, department overlap detection |
 | AI agent | Natural-language command → proposal → you approve → executes (hire, leave, salary certificate). Runs without an API key; see `server/src/lib/agent.js` to plug in an LLM. |
 | Audit log | Append-only (updates/deletes blocked) with actor, action and correlation ID |
@@ -56,11 +56,22 @@ Open http://localhost:4000
 
 ### A 3-minute demo path
 
-1. Sign in as admin. **Command Center** shows expiring visas, Emiratisation exposure and leave clashes.
-2. **Payroll & WPS** → *Compute payroll*. Pre-flight blocks Ravi Shrestha's invalid IBAN and flags Grace Okafor's overtime spike.
-3. **Employees** → *Update* Ravi's IBAN (try `AE070331234567890123456`; any valid UAE IBAN works) → back to payroll → *Recompute* → *Submit for approval*.
-4. Sign out, sign in as `checker@alnoor.demo` → *Approve payroll* → *Export .SIF* → download the file.
-5. Back as admin: **Audit log** shows every step. Try the AI bar: "Hire Omar Al-Maktoum as Senior Engineer, AED 22,000, start Nov 1".
+1. Sign in as admin. **Home** opens with what needs you. Press *Clear my desk* and answer with the A, R and → keys.
+2. **Pay → Payroll** → *Calculate*. The checks stop at Ravi Shrestha's invalid IBAN and flag Grace Okafor's overtime.
+3. Find Ravi in the search box (`Ctrl K`), *Edit details*, set the IBAN to `AE070331234567890123456` → back in Payroll, *Calculate again* → *Send for approval*.
+4. Sign in as `checker@alnoor.demo` → **Approvals** → *Review* → *Approve payroll* → *Get the bank file (SIF)*.
+5. As admin, **Settings → Switch to Wasl** → *Try it with a sample file*. Match "Site Allw" to "Other allowances" and watch the pay line up.
+6. Sign in as `ahmed@alnoor.demo` on the employee app → **Payslips** → *Explain*, in six languages.
+
+## Names and menu
+
+`web/nav.js` is the only place that holds page names (English and Arabic), menu order, who can open what, and the words other HR systems use for the same page (these feed the search box). Rename a page there and the menu, title, phone tab, breadcrumb and search all follow. Old addresses such as `#payplus` still open the right page (`OLD` in the same file).
+
+Arabic text lives in `web/i18n.js` and `web/ar.js`. Have a native speaker read it before a customer launch.
+
+New screens are in `web/hub.js` with their API in `server/src/ext/routes/hub.js`: Approvals, Clear my desk, Fine meter, Company tree, Policies, Leaving checklist, Switch to Wasl, Ask Wasl and the payslip explainer. Fine amounts are in `server/src/lib/rules.js` and are marked for legal review.
+
+Line managers only see people who report to them, and never pay, bank details or payslips (`server/src/lib/scope.js`).
 
 ## Tests
 

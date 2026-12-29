@@ -64,7 +64,7 @@ r.post('/careers/:tenantId/:reqId/apply', rateLimit({ windowMs: 60 * 60 * 1000, 
     const ap = await Applicant.create({ name: b.name, email: b.email.toLowerCase(), phone: b.phone, role: rq.title, department: rq.department, establishmentId: rq.establishmentId, visaStatus: b.visaStatus, source: 'careers_portal', stage: 'applied' });
     const parsed = await parseCv({ buffer, contentType: type, text: b.cvText });
     await CandidateProfile.create({ applicantId: ap._id, requisitionId: rq._id, cv, parsed, match: matchScore({ ...parsed, inUae: ['residence_on_notice', 'golden_visa', 'uae_national', 'visit_visa'].includes(b.visaStatus) }, rq) });
-    await Notification.create({ audience: 'hr', title: `New applicant: ${b.name}`, body: rq.title, link: '#talent' }).catch(() => {});
+    await Notification.create({ audience: 'hr', title: `New applicant: ${b.name}`, body: rq.title, link: '#ats' }).catch(() => {});
     await AuditLog.create({ actorType: 'system', action: 'applicant.apply', entity: 'Applicant', entityId: String(ap._id), after: { requisition: rq.title, source: 'careers_portal' } });
     return { ok: true };
   });
@@ -102,7 +102,7 @@ r.post('/offers/:tenantId/:token/sign', ah(async (req, res) => {
     const docHash = createHash('sha256').update(offerPdf({ offer: o.toObject(), establishment: est, seal: {} })).digest('hex');
     o.signature = { name: b.name, imageDataUrl: b.signature, at: new Date(), ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 200), docHash };
     o.status = 'signed'; await o.save();
-    await Notification.create({ audience: 'hr', title: `Offer signed: ${o.candidateName}`, body: `${o.jobTitle}. Convert to employee to start onboarding.`, link: '#talent' }).catch(() => {});
+    await Notification.create({ audience: 'hr', title: `Offer signed: ${o.candidateName}`, body: `${o.jobTitle}. Convert to employee to start onboarding.`, link: '#offers' }).catch(() => {});
     await AuditLog.create({ actorType: 'system', action: 'offer.signed', entity: 'Offer', entityId: String(o._id), after: { ip: req.ip, docHash } });
     await emitEvent('offer.signed', { offerId: String(o._id) });
   });
@@ -110,7 +110,7 @@ r.post('/offers/:tenantId/:token/sign', ah(async (req, res) => {
 }));
 r.post('/offers/:tenantId/:token/decline', ah(async (req, res) => {
   const t = await tenantOr404(req.params.tenantId); const { reason } = z.object({ reason: z.string().max(500).optional() }).parse(req.body || {});
-  await asTenant(t._id, async () => { const o = await offerByToken(t._id, req.params.token); if (o.status === 'signed') throw fail(409, 'This offer is already signed.'); o.status = 'declined'; await o.save(); await Notification.create({ audience: 'hr', title: `Offer declined: ${o.candidateName}`, body: reason || '', link: '#talent', severity: 'warn' }).catch(() => {}); });
+  await asTenant(t._id, async () => { const o = await offerByToken(t._id, req.params.token); if (o.status === 'signed') throw fail(409, 'This offer is already signed.'); o.status = 'declined'; await o.save(); await Notification.create({ audience: 'hr', title: `Offer declined: ${o.candidateName}`, body: reason || '', link: '#offers', severity: 'warn' }).catch(() => {}); });
   res.json({ ok: true });
 }));
 r.post('/offers/:tenantId/:token/documents', ah(async (req, res) => {

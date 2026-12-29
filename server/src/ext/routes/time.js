@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { Employee, Establishment, Attendance, LeaveRequest, Notification } from '../../models/index.js';
+import { teamFilter, assertTeam } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { localParts, evaluateDay, UAE_HOLIDAYS } from '../../lib/attendance.js';
 import { encryptField } from '../../lib/fieldcrypt.js';
@@ -33,7 +34,7 @@ r.delete('/shifts/:id', HR, ah(async (req, res) => {
 r.get('/roster', MGR, ah(async (req, res) => {
   const { from, to, establishmentId, department } = z.object({ from: ymd, to: ymd, establishmentId: oid.optional(), department: z.string().optional() }).parse(req.query);
   if (Date.parse(to) - Date.parse(from) > 62 * 864e5) throw fail(400, 'Pick a range of up to two months.');
-  const empQ = { status: { $in: ['active', 'notice', 'onboarding'] }, ...(establishmentId ? { establishmentId } : {}), ...(department ? { department } : {}) };
+  const empQ = { status: { $in: ['active', 'notice', 'onboarding'] }, ...(establishmentId ? { establishmentId } : {}), ...(department ? { department } : {}), ...(await teamFilter(req, '_id')) };
   const emps = await Employee.find(empQ).select('fullName employeeNo department establishmentId').sort({ department: 1, fullName: 1 }).lean();
   const ids = emps.map((e) => e._id);
   const [entries, shifts, leaves, hols] = await Promise.all([
@@ -50,6 +51,7 @@ r.put('/roster', MGR, ah(async (req, res) => {
   const { entries } = z.object({ entries: z.array(z.object({ employeeId: oid, date: ymd, shiftId: oid.nullable().optional(), restDay: z.boolean().default(false), note: z.string().max(120).optional(), clear: z.boolean().optional() })).min(1).max(2000) }).parse(req.body);
   const emps = await Employee.find({ _id: { $in: [...new Set(entries.map((e) => e.employeeId))] } }).select('establishmentId').lean();
   if (emps.length !== new Set(entries.map((e) => e.employeeId)).size) throw fail(400, 'One or more employees were not found.');
+  for (const e of emps) await assertTeam(req, e._id);
   let n = 0;
   for (const e of entries) {
     if (e.clear) { await RosterEntry.deleteOne({ employeeId: e.employeeId, date: e.date }); n++; continue; }
@@ -60,8 +62,9 @@ r.put('/roster', MGR, ah(async (req, res) => {
 }));
 r.post('/roster/publish', MGR, ah(async (req, res) => {
   const { from, to } = z.object({ from: ymd, to: ymd }).parse(req.body);
-  const unpublished = await RosterEntry.find({ date: { $gte: from, $lte: to }, publishedAt: null }).select('employeeId').lean();
-  await RosterEntry.updateMany({ date: { $gte: from, $lte: to }, publishedAt: null }, { $set: { publishedAt: new Date() } });
+  const mine = await teamFilter(req);
+  const unpublished = await RosterEntry.find({ date: { $gte: from, $lte: to }, publishedAt: null, ...mine }).select('employeeId').lean();
+  await RosterEntry.updateMany({ date: { $gte: from, $lte: to }, publishedAt: null, ...mine }, { $set: { publishedAt: new Date() } });
   for (const id of new Set(unpublished.map((x) => String(x.employeeId)))) await Notification.create({ audience: 'employee', employeeId: id, title: 'Your shift roster is published', body: `Shifts from ${from} to ${to} are now available in Attendance.`, link: '#eclock' }).catch(() => {});
   await audit(req, 'roster.publish', 'RosterEntry', '', null, { from, to, employees: new Set(unpublished.map((x) => String(x.employeeId))).size });
   await emitEvent('roster.published', { from, to });
@@ -69,7 +72,7 @@ r.post('/roster/publish', MGR, ah(async (req, res) => {
 }));
 r.post('/roster/copy-week', MGR, ah(async (req, res) => {
   const { fromWeekStart, toWeekStart } = z.object({ fromWeekStart: ymd, toWeekStart: ymd }).parse(req.body);
-  const src = await RosterEntry.find({ date: { $gte: fromWeekStart, $lte: addDays(fromWeekStart, 6) } }).lean();
+  const src = await RosterEntry.find({ date: { $gte: fromWeekStart, $lte: addDays(fromWeekStart, 6) }, ...(await teamFilter(req)) }).lean();
   const shift = Math.round((Date.parse(toWeekStart) - Date.parse(fromWeekStart)) / 864e5);
   for (const e of src) await RosterEntry.findOneAndUpdate({ employeeId: e.employeeId, date: addDays(e.date, shift) }, { $set: { shiftId: e.shiftId, restDay: e.restDay, establishmentId: e.establishmentId, createdBy: req.user.id, publishedAt: null } }, { upsert: true });
   await audit(req, 'roster.copy_week', 'RosterEntry', '', null, { fromWeekStart, toWeekStart, entries: src.length }); res.json({ copied: src.length });
@@ -101,7 +104,7 @@ r.get('/calendar/working-days', ah(async (req, res) => {
 r.get('/calendar/team', MGR, ah(async (req, res) => {
   const { month, department } = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), department: z.string().optional() }).parse(req.query);
   const from = `${month}-01`; const to = addDays(addDays(from, 32).slice(0, 8) + '01', -1);
-  const emps = await Employee.find({ status: { $in: ['active', 'notice'] }, ...(department ? { department } : {}) }).select('fullName department').lean();
+  const emps = await Employee.find({ status: { $in: ['active', 'notice'] }, ...(department ? { department } : {}), ...(await teamFilter(req, '_id')) }).select('fullName department').lean();
   const [leaves, hols] = await Promise.all([LeaveRequest.find({ employeeId: { $in: emps.map((e) => e._id) }, status: { $in: ['approved', 'pending'] }, startDate: { $lte: new Date(`${to}T23:59:59Z`) }, endDate: { $gte: new Date(`${from}T00:00:00Z`) } }).lean(), PublicHoliday.find({ date: { $gte: from, $lte: to } }).lean()]);
   const holidays = holidaySet(hols);
   const byDay = {};
@@ -116,14 +119,15 @@ r.post('/me/attendance/disputes', ah(async (req, res) => {
   if (b.date > today()) throw fail(400, 'You can only dispute past days.');
   if (b.attendanceId && !(await Attendance.exists({ _id: b.attendanceId, employeeId: req.user.employeeId }))) throw fail(404, 'Attendance record not found');
   const d = await AttendanceDispute.create({ ...b, employeeId: req.user.employeeId });
-  await Notification.create({ audience: 'manager', title: 'Attendance correction requested', body: `${b.kind.replace('_', ' ')} on ${b.date}: ${b.reason.slice(0, 80)}`, link: '#timeplus' }).catch(() => {});
+  await Notification.create({ audience: 'manager', title: 'Attendance correction requested', body: `${b.kind.replace('_', ' ')} on ${b.date}: ${b.reason.slice(0, 80)}`, link: '#approvals' }).catch(() => {});
   await audit(req, 'attendance.dispute.create', 'AttendanceDispute', d._id, null, b); res.status(201).json(d);
 }));
 r.get('/me/attendance/disputes', ah(async (req, res) => res.json(await AttendanceDispute.find({ employeeId: req.user.employeeId }).sort({ createdAt: -1 }).lean())));
-r.get('/attendance/disputes', MGR, ah(async (req, res) => res.json(await AttendanceDispute.find(req.query.status ? { status: req.query.status } : { status: 'open' }).sort({ createdAt: -1 }).populate('employeeId', 'fullName employeeNo department').lean())));
+r.get('/attendance/disputes', MGR, ah(async (req, res) => res.json(await AttendanceDispute.find({ status: req.query.status || 'open', ...(await teamFilter(req)) }).sort({ createdAt: -1 }).populate('employeeId', 'fullName employeeNo department').lean())));
 r.post('/attendance/disputes/:id/decision', MGR, ah(async (req, res) => {
   const b = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().max(300).optional(), clockIn: hhmm.optional(), clockOut: hhmm.optional() }).parse(req.body);
   const d = await AttendanceDispute.findById(req.params.id); if (!d || d.status !== 'open') throw fail(404, 'Open dispute not found');
+  await assertTeam(req, d.employeeId);
   d.status = b.decision; d.decidedBy = req.user.id; d.decidedAt = new Date(); d.decisionNote = b.note;
   if (b.decision === 'approved' && (b.clockIn || b.clockOut || d.requestedIn || d.requestedOut)) {
     const emp = await Employee.findById(d.employeeId).lean(); const est = await Establishment.findById(emp.establishmentId).lean();
@@ -146,7 +150,7 @@ r.post('/attendance/disputes/:id/decision', MGR, ah(async (req, res) => {
   await audit(req, `attendance.dispute.${b.decision}`, 'AttendanceDispute', d._id, null, { note: b.note }); res.json(d);
 }));
 r.get('/attendance/missed-punches', MGR, ah(async (req, res) => {
-  const recs = await Attendance.find({ date: { $gte: addDays(today(), -14), $lt: today() }, 'clockOut.at': { $exists: false } }).populate('employeeId', 'fullName employeeNo department').lean();
+  const recs = await Attendance.find({ ...(await teamFilter(req)), date: { $gte: addDays(today(), -14), $lt: today() }, 'clockOut.at': { $exists: false } }).populate('employeeId', 'fullName employeeNo department').lean();
   res.json(missedPunches(recs, today()).map((x) => ({ _id: x._id, date: x.date, employee: x.employeeId, clockIn: x.clockIn?.at })));
 }));
 
@@ -185,7 +189,7 @@ r.post('/me/liveness/:id', ah(async (req, res) => {
     } catch (e) { detail = `AI check unavailable (${e.message}); flagged for HR review.`; }
   }
   Object.assign(c, { passed, score, method, detail, usedAt: new Date(), attendanceDate: today() }); await c.save();
-  if (passed === false) await Notification.create({ audience: 'hr', title: 'Liveness check failed', body: `An employee clock-in liveness check failed: ${detail}`, link: '#timeplus', severity: 'warn' }).catch(() => {});
+  if (passed === false) await Notification.create({ audience: 'hr', title: 'Liveness check failed', body: `An employee clock-in liveness check failed: ${detail}`, link: '#attendance', severity: 'warn' }).catch(() => {});
   res.json({ passed, method, detail });
 }));
 r.get('/attendance/liveness', HR, ah(async (req, res) => res.json(await LivenessCheck.find({ usedAt: { $exists: true } }).sort({ createdAt: -1 }).limit(200).populate('employeeId', 'fullName employeeNo').lean())));

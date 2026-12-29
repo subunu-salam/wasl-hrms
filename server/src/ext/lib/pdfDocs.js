@@ -68,7 +68,7 @@ export function payslipPdf({ employee: e, establishment: est, run, line, ytd, se
   d.text(52, yy + 30, 'Net pay · صافي الراتب', { size: 12, bold: true });
   d.text(d.W - 52, yy + 31, AED(line.netFils), { size: 16, bold: true, color: '#d9541e', align: 'right' });
   if (ytd) d.text(40, yy + 64, `Year to date: gross ${AED(ytd.grossFils)} · net ${AED(ytd.netFils)}`, { size: 8.5, color: MUTED });
-  d.text(40, yy + 78, `Computed with rule pack ${run.rulePack || ''}. Questions: use the employee request centre.`, { size: 8, color: MUTED });
+  d.text(40, yy + 78, `Computed with rule pack ${run.rulePack || ''}. Questions: ask HR from Letters & requests in the employee app.`, { size: 8, color: MUTED });
   footer(d, { ...seal, est, issuedBy: 'Payroll', issuedAt: run.approvedAt || new Date() });
   return d.toBuffer();
 }

@@ -64,7 +64,7 @@ export function renderPayslip({ employee, establishment, run, line, ytd }) {
   <div><table><thead><tr><th>Deductions · الاستقطاعات</th><th class="r">AED</th></tr></thead><tbody>${rows(deductions) || '<tr><td colspan="2" style="color:#5b6b66">None</td></tr>'}<tr class="tot"><td>Total deductions</td><td class="r">${filsToDisplay(ded)}</td></tr></tbody></table></div></div>
   <table style="margin-top:16px"><tr class="tot"><td style="font-size:16px">Net pay · صافي الراتب</td><td class="r" style="font-size:20px;color:#ff6a2b">${AED(line.netFils)}</td></tr></table>
   ${ytd ? `<p style="color:#5b6b66">Year to date: gross ${AED(ytd.grossFils)} · net ${AED(ytd.netFils)}</p>` : ''}
-  <div class="foot">Computed with rule pack ${esc(run.rulePack || '')}. This payslip is system generated. Questions: contact HR through the employee request centre.<div class="ar">هذه القسيمة صادرة إلكترونياً. للاستفسار يرجى التواصل مع الموارد البشرية.</div></div>`);
+  <div class="foot">Computed with rule pack ${esc(run.rulePack || '')}. This payslip is system generated. Questions: ask HR from Letters & requests in the employee app.<div class="ar">هذه القسيمة صادرة إلكترونياً. للاستفسار يرجى التواصل مع الموارد البشرية.</div></div>`);
 }
 
 const LETTERS = {

@@ -61,7 +61,7 @@ r.post('/me/face/verify', ah(async (req, res) => {
   await FaceProfile.updateOne({ _id: own._id }, d.passed ? { $set: { lastVerifiedAt: new Date() }, $inc: { verifications: 1 } } : { $inc: { failures: 1 } });
   if (!d.passed && d.otherEmployeeId) {
     const emp = await Employee.findById(employeeId).select('fullName').lean();
-    await Notification.create({ audience: 'hr', title: 'Face ID: possible buddy punching', body: `A clock-${b.direction} attempt on ${emp?.fullName || 'an employee'}'s login matched a different employee's face.`, link: '#timeplus', severity: 'warn' }).catch(() => {});
+    await Notification.create({ audience: 'hr', title: 'Face ID: possible buddy punching', body: `A clock-${b.direction} attempt on ${emp?.fullName || 'an employee'}'s login matched a different employee's face.`, link: '#attendance', severity: 'warn' }).catch(() => {});
   }
   res.json({ passed: d.passed, verificationId: d.passed ? v._id : null, confidence: d.confidence, reasons: d.reasons });
 }));

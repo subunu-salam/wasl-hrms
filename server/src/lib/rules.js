@@ -15,7 +15,7 @@ export const RULE_PACKS = [
     approvedBy: null,
     approvedAt: null,
     tests: 'server/test/engines.test.js',
-    changeLog: [{ version: '2026.1', date: '2026-10-20', note: 'Initial pack from PRD Part B; adds Tier 1 checkpoints, replacement grace, total-remuneration gratuity cap.' }],
+    changeLog: [{ version: '2026.1', date: '2026-10-20', note: 'Initial pack from PRD Part B; adds Tier 1 checkpoints, replacement grace, total-remuneration gratuity cap.' }, { version: '2026.1', date: '2026-12-29', note: 'Tier 1 Emiratisation contribution set to AED 10,000 a month from 1 Jul 2026; late Emirates ID and residence visa fines added for the Fine meter. Pending legal review.' }],
     gratuity: {
       basis: 'basic',
       daysPerYearFirst5: 21,
@@ -27,6 +27,11 @@ export const RULE_PACKS = [
       dailyWageDivisor: 365, // tenant-configurable; confirm with counsel
     },
     leaveEncashment: { basis: 'basic', divisor: 30 },
+    // Used only for the Fine meter estimate. The visa grace period depends on the permit category (30 to 180 days); 30 is the cautious choice.
+    lateFines: {
+      emirates_id: { perDayFils: 2000, graceDays: 30, maxFils: 100000 },
+      residence_visa: { perDayFils: 5000, graceDays: 30, maxFils: null },
+    },
     wps: { currency: 'AED', employerIdLength: 13, routingLength: 9, labourCardLength: 14, ibanLength: 23 },
     deductions: { maxPercentOfWage: 50 },
     overtime: { normal: 1.25, nightOrRestDay: 1.5, nightStart: '22:00', nightEnd: '04:00' },
@@ -52,7 +57,9 @@ export const RULE_PACKS = [
       tier2MinHeadcount: 20,
       tier2MaxHeadcount: 49,
       tier2RequiredNationals: 2,
-      finePerSlotPerMonthFils: 900000, // AED 9,000
+      finePerSlotPerMonthFils: 900000, // AED 9,000 (Tier 2, and Tier 1 before the date below)
+      // Tier 1 (50+ staff): AED 10,000 a month for each unfilled role, applied by MoHRE from 1 July 2026. Confirm with counsel.
+      tier1Contribution: [{ from: '2026-07-01', fils: 1000000 }],
       minQualifyingWageFils: 600000,   // AED 6,000
       nafis: { maxSubsidyPct: 50, capPerMonthFils: 700000 },
     },

@@ -136,7 +136,7 @@ const KW = {
   sick: /\bsick|مريض|مرضية|बीमार|അസുഖ|بیمار|may sakit/i,
   certificate: /certificate|letter|شهادة|خطاب|प्रमाण|सर्टिफिकेट|സർട്ടിഫിക്കറ്റ്|سرٹیفکیٹ|sertipiko/i,
   balance: /balance|how many (days|leave)|رصيد|बाकी|ബാക്കി|بیلنس|ilan pa/i,
-  payslip: /payslip|salary slip|pay slip|قسيمة|सैलरी स्लिप|ശമ്പള|تنخواہ|sahod|payslip po/i,
+  payslip: /payslip|salary slip|pay slip|\bmy (salary|pay)\b|(salary|pay) (less|more|lower|higher|change|cut)|راتبي|वेतन|قسيمة|सैलरी स्लिप|ശമ്പള|تنخواہ|sahod|payslip po/i,
   noc: /\bnoc\b|no objection|عدم ممانعة/i,
 };
 const NUMWORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10, 'ثلاثة': 3, 'يومين': 2, 'يوم': 1, 'तीन': 3, 'दो': 2, 'मून्ന്': 3 };
@@ -150,6 +150,7 @@ export function parseCopilotFallback(text, now = new Date()) {
   if (!startDate && /tomorrow|غدا|غداً|कल|bukas/i.test(text)) { const d = new Date(now); d.setUTCDate(d.getUTCDate() + 1); startDate = d.toISOString().slice(0, 10); }
   const to = (text.match(/(?:addressed\s+to|for|to)\s+([A-Z][\w&.\- ]{2,40})/) || [])[1]?.trim();
   if (KW.certificate.test(text) || KW.noc.test(text)) return { intent: 'letter', params: { letterType: KW.noc.test(text) ? 'noc' : /bank|transfer/i.test(text) ? 'bank_transfer' : /experience/i.test(text) ? 'experience' : 'salary_certificate', addressee: to || 'To whom it may concern' } };
+  if (/public holiday|next holiday|holiday list/i.test(text)) return { intent: 'unknown', params: {} }; // answered from the calendar, never booked as leave
   if (KW.balance.test(text)) return { intent: 'leave_balance', params: {} };
   if (KW.payslip.test(text)) return { intent: 'payslip', params: {} };
   if (KW.leave.test(text) || KW.sick.test(text)) return { intent: 'leave', params: { type: KW.sick.test(text) ? 'sick' : 'annual', days, startDate } };

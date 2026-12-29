@@ -12,6 +12,7 @@ import { toFils } from '../lib/money.js';
 import { isValidUaeIban } from '../lib/iban.js';
 import { runAsSystem } from '../lib/tenantContext.js';
 import { config } from '../config.js';
+import { assertTeam, seesPay, withoutPay } from '../lib/scope.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -22,6 +23,7 @@ const tagSig = (tid, eid) => createHmac('sha256', config.jwtSecret).update(`wasl
 r.get('/employees/:id/full', STAFF, ah(async (req, res) => {
   const e = await Employee.findById(req.params.id).select('+labourCardNo').lean();
   if (!e) return res.status(404).json({ error: 'Employee not found' });
+  await assertTeam(req, e._id);
   const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
   const [est, leaves, docs, requests, runs, att, login, activity] = await Promise.all([
     Establishment.findById(e.establishmentId).select('name nameAr jurisdiction freeZone rulePackId geo shift').lean(),
@@ -34,7 +36,8 @@ r.get('/employees/:id/full', STAFF, ah(async (req, res) => {
     AuditLog.find({ entityId: String(e._id) }).sort({ createdAt: -1 }).limit(25).lean(),
   ]);
   const { labourCardNo, bank, ...rest } = e;
-  res.json({
+  const pay = seesPay(req.user);
+  const body = {
     employee: { ...rest, labourCardLast4: labourCardNo ? String(labourCardNo).slice(-4) : null, bank: { bankName: bank?.bankName, ibanMasked: bank?.ibanLast4 ? `AE•• •••• ${bank.ibanLast4}` : null } },
     establishment: est,
     balances: leaveBalances({ employee: e, requests: leaves, rulePackId: est?.rulePackId }),
@@ -46,7 +49,9 @@ r.get('/employees/:id/full', STAFF, ah(async (req, res) => {
     login: login ? { email: login.email, roles: login.roles, active: login.active !== false, lastLoginAt: login.lastLoginAt, mfaEnabled: !!login.mfaEnabled, passwordSet: login.passwordSet !== false } : null,
     tagToken: `WASL1.${req.user.tenantId}.${e._id}.${tagSig(req.user.tenantId, e._id)}`,
     activity: activity.map((a) => ({ action: a.action, actorType: a.actorType, at: a.createdAt, after: a.after })),
-  });
+  };
+  if (!pay) Object.assign(body, { employee: withoutPay(body.employee), payslips: undefined, activity: undefined, login: undefined, tagToken: undefined, payHidden: true });
+  res.json(body);
 }));
 
 const money = z.union([z.string(), z.number()]);

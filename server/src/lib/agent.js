@@ -23,7 +23,7 @@ function parseDate(s) {
 function parseIntent(cmd) {
   const s = cmd.toLowerCase();
   if (/\bhire\b|تعيين/.test(s)) {
-    const name = (cmd.match(/hire\s+([A-Z][\w'-]+(?:[\s-][A-Z][\w'-]+)*)/i) || [])[1];
+    const name = (cmd.match(/hire\s+([\p{L}][\p{L}'’.-]*(?:\s+(?!(?:as|for|at|on|from|with|starting|start)\b)[\p{L}][\p{L}'’.-]*)*)/iu) || [])[1]; // stops before “as Senior Engineer”
     const role = (cmd.match(/\bas\s+(?:a\s+|an\s+)?([^,]+?)(?:,|\s+under|\s+start|\s+aed|$)/i) || [])[1];
     const amt = (cmd.match(/aed\s*([\d,]+(?:\.\d+)?)/i) || cmd.match(/([\d,]{4,})/) || [])[1];
     const split = cmd.match(/(\d+)%\s*basic.*?(\d+)%\s*housing.*?(\d+)%\s*transport/i);

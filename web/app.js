@@ -1,7 +1,9 @@
 // Wasl HRMS web client. Plain ES modules, no build step.
 import { translateTree } from './i18n.js';
 import { installExt, wireThemeButton, accentRgb } from './ext.js';
-import { navHtml, railHtml, pageHeadHtml, profileMenuHtml, wireShell, drawerHtml, tabbarHtml } from './shell.js';
+import { familyHtml, palette, loadBadges, navHtml, railHtml, pageHeadHtml, profileMenuHtml, wireShell, drawerHtml, tabbarHtml } from './shell.js';
+import { allPages, pagesFor, OLD } from './nav.js';
+import { installHub, briefHtml, fineCardHtml, wireHome, explainSheet } from './hub.js';
 import './face.js';
 const API = '/api';
 const $ = (s, el = document) => el.querySelector(s);
@@ -9,20 +11,21 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const AED = (f) => ((f || 0) / 100).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const AED0 = (f) => Math.round((f || 0) / 100).toLocaleString('en-AE');
 const ini = (n) => String(n).split(' ').map((x) => x[0]).slice(0, 2).join('');
-const fmtDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+const loc = () => (L === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB');
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const fmtMonth = (p) => (/^\d{4}-\d{2}/.test(p || '') ? new Date(`${p.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString(loc(), { month: 'long', year: 'numeric', timeZone: 'UTC' }) : p || '');
+const fmtRange = (a, b) => { const x = fmtDate(a), y = fmtDate(b); return !b || x === y ? x : `${x} – ${y}`; };
 
 let token = localStorage.getItem('wasl_token');
 let me = JSON.parse(localStorage.getItem('wasl_user') || 'null');
 let L = localStorage.getItem('wasl_lang') || 'en';
-let cur = location.hash.slice(1) || 'dash';
+const canon = (m) => OLD[m] || m; // old addresses keep working
+let cur = canon(location.hash.slice(1)) || 'dash';
 
+const names = (k) => Object.fromEntries(Object.entries(allPages).map(([id, p]) => [id, p[k]]));
 const T = {
-  en: { dash: 'Command Center', emp: 'Employees', pay: 'Payroll & WPS', emi: 'Emiratisation', docs: 'Document Radar', eosb: 'Gratuity (EOSB)', leave: 'Leave', audit: 'Audit log', requests: 'Requests', setup: 'Setup', me: 'My Workspace', run: 'Run', lang: 'العربية', signout: 'Sign out',
-    ehome: 'Home', eclock: 'Attendance', eleave: 'Leave', epay: 'Payslips', edocs: 'Documents', ereq: 'Requests', eai: 'HR assistant', etag: 'My ID tag', attendance: 'Attendance', away: "Who's away", eaway: "Who's away", ats: 'Applicant tracker', reflect: 'Wellness', ereflect: 'Check-in',
-    ph: 'Ask or instruct… e.g. Hire Omar Al-Maktoum as Senior Engineer, AED 22,000, start Nov 1' },
-  ar: { dash: 'مركز القيادة', emp: 'الموظفون', pay: 'الرواتب ونظام حماية الأجور', emi: 'التوطين', docs: 'رادار الوثائق', eosb: 'مكافأة نهاية الخدمة', leave: 'الإجازات', audit: 'سجل التدقيق', requests: 'الطلبات', setup: 'الإعداد', me: 'مساحتي', run: 'تنفيذ', lang: 'English', signout: 'تسجيل الخروج',
-    ehome: 'الرئيسية', eclock: 'الحضور', eleave: 'الإجازات', epay: 'قسائم الرواتب', edocs: 'الوثائق', ereq: 'الطلبات', eai: 'مساعد الموارد البشرية', etag: 'بطاقتي', attendance: 'الحضور', away: 'من في إجازة', eaway: 'من في إجازة', ats: 'متابعة المتقدمين', reflect: 'الرفاهية', ereflect: 'تسجيل الحالة',
-    ph: 'اطلب أو وجّه… مثال: تعيين عمر المكتوم مهندساً أول براتب 22,000 درهم' },
+  en: { ...names('en'), lang: 'العربية', signout: 'Sign out' },
+  ar: { ...names('ar'), lang: 'English', signout: 'تسجيل الخروج' },
 };
 const t = (k) => T[L][k] || T.en[k];
 
@@ -120,8 +123,8 @@ function accountSheet(prefill = '') {
 function loginView() {
   const empMode = EMP_ENTRY;
   const perks = empMode
-    ? ['Clock in with a selfie and GPS', 'Apply for leave in seconds', 'Payslips and letters on your phone', 'Ask the HR assistant in your language']
-    : ['WPS-ready payroll with 25 pre-flight checks', 'Emiratisation shield and NAFIS planner', 'Selfie + GPS attendance', 'Arabic and English, mobile ready'];
+    ? ['Clock in with a selfie and GPS', 'Apply for leave in seconds', 'Payslips and letters on your phone', 'Ask Wasl in your language']
+    : ['Payroll with 25 checks before the bank sees it', 'Emiratisation target and fine meter', 'Selfie + GPS attendance', 'Arabic and English, mobile ready'];
   $('#root').innerHTML = `<div class="login split">
     <aside class="login-side" aria-hidden="false">
       <div class="brand" style="color:#fff"><span class="mark">W</span><div><b>Wasl</b><small style="color:#bdbbb5">${empMode ? 'Employee app' : 'HRMS for the UAE'}</small></div></div>
@@ -141,7 +144,7 @@ function loginView() {
         <button class="linkbtn" type="button" id="acctBtn">First time here or forgot password?</button>
         <p class="note" style="margin:0">${empMode
           ? 'Demo employees: ahmed@alnoor.demo (delivery driver), grace@alnoor.demo (sales). Password Demo@2026.'
-          : 'Demo accounts: admin@alnoor.demo (HR + payroll maker), checker@alnoor.demo (payroll checker). Password Demo@2026.'}</p>
+          : 'Demo accounts: admin@alnoor.demo (HR and payroll), checker@alnoor.demo (payroll approver), manager@alnoor.demo (line manager). Password Demo@2026.'}</p>
       </div>
     </form>
   </div>`;
@@ -190,10 +193,9 @@ function startBackground() {
 }
 
 // ---------------- Shell ----------------
-const STAFF_MODS = ['dash', 'emp', 'attendance', 'away', 'ats', 'pay', 'emi', 'docs', 'eosb', 'leave', 'reflect', 'requests', 'setup', 'audit'];
-const EMP_MODS = ['ehome', 'eclock', 'eleave', 'eaway', 'epay', 'edocs', 'ereq', 'ereflect', 'eai', 'etag'];
 const isStaffUser = () => has('hr_admin', 'payroll_maker', 'payroll_checker', 'manager');
-const mods = () => (isStaffUser() ? STAFF_MODS.filter((m) => !['audit', 'setup', 'requests', 'reflect'].includes(m) || has('hr_admin')) : EMP_MODS);
+const mods = () => pagesFor(me?.roles || [], isStaffUser());
+const seesPay = () => has('hr_admin', 'payroll_maker', 'payroll_checker');
 let ESTS = []; let EST = localStorage.getItem('wasl_est') || '';
 const currentEst = () => ESTS.find((e) => e._id === EST) || ESTS.find((e) => e.jurisdiction === 'MAINLAND') || ESTS[0];
 // Open an authenticated HTML document (payslip, letter) in a new tab
@@ -238,16 +240,19 @@ const ICONS = {
   eai: 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z',
   etag: 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z',
   away: 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4M8 14h3M13 17h3',
+  eshift: 'M4 5h16v15H4zM4 9h16M8 3v4M16 3v4',
+  rep: 'M4 4h16v16H4zM8 16v-4M12 16V8M16 16v-6',
   eaway: 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4M8 14h3M13 17h3',
   ats: 'M3 17l5-5 4 4 8-8M15 8h5v5',
   reflect: 'M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z',
   ereflect: 'M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z',
 };
 const icon = (d, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
-let collapsed = localStorage.getItem('wasl_rail') === '1';
+for (const [id, p] of Object.entries(allPages)) if (p.icon) ICONS[id] = p.icon;
 function shell() {
   document.documentElement.dir = L === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = L;
-  if (!mods().includes(cur)) cur = mods()[0];
+  cur = canon(cur); if (!mods().includes(cur)) cur = mods()[0];
+  document.title = `${t(cur)} · Wasl`;
   document.body.classList.toggle('empmode', !isStaffUser());
     $('#root').innerHTML = `<div class="app ${isStaffUser() ? '' : 'emp'}">
   <header class="topbar"><div class="topbar-in">
@@ -257,17 +262,16 @@ function shell() {
       <div style="position:relative"><button class="iconbtn" id="bell" aria-label="Notifications" title="Notifications">${icon('M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0', 18)}<span id="bellCt" class="ct" hidden></span></button>
         <div id="bellPanel" class="panel popover" hidden></div></div>
 
-      <div style="position:relative"><button class="avatarbtn" id="whoBtn" aria-haspopup="true" aria-expanded="false"><span class="av">${esc(ini(me.name))}</span><span class="who-txt"><b>${esc(me.name)}</b><small>${esc(isStaffUser() ? me.roles.map((r) => r.replace('_', ' ')).join(', ') : 'Employee')}</small></span></button>
+      <div style="position:relative"><button class="avatarbtn" id="whoBtn" aria-haspopup="true" aria-expanded="false"><span class="av">${esc(ini(me.name))}</span><span class="who-txt"><b>${esc(me.name)}</b><small>${esc(isStaffUser() ? me.roles.map((r) => ({ hr_admin: 'HR', manager: 'Manager', payroll_maker: 'Payroll', payroll_checker: 'Payroll approver', owner: 'Owner', employee: 'Employee' }[r] || r)).join(', ') : 'Employee')}</small></span></button>
         <div id="whoMenu" class="panel popover pmenu" hidden style="width:264px">${profileMenuHtml(SH)}</div></div>
     </div></div></header>
   ${drawerHtml(SH)}
   ${railHtml(SH)}
   <main>
     ${pageHeadHtml(SH)}
-    <div class="top"><form class="cmd" id="cf">${icon('M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z', 18)}<input id="cmd" autocomplete="off" placeholder="${esc(isStaffUser() ? t('ph') : 'Ask… e.g. I need a salary certificate for Emirates NBD')}"><button class="btn pri sm" type="submit">${t('run')}</button></form>
-    ${isStaffUser() ? '<label class="sr" for="estSel">Entity</label><select id="estSel" class="btn" style="max-width:260px" title="Entity"></select>' : ''}</div>
-    <div class="chips" id="chips" style="margin-bottom:18px"></div>
-    <div id="agent"></div><section id="view"><div class="loading">Loading…</div></section>
+    <div class="top"><button class="askbtn" id="askBtn" type="button">${icon('M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', 18)}<span>${isStaffUser() ? 'Find a person or page, or tell Wasl what to do' : 'Find a page, or ask Wasl a question'}</span><kbd>Ctrl K</kbd></button>
+    ${isStaffUser() ? '<label class="sr" for="estSel">Company</label><select id="estSel" class="btn" style="max-width:260px" title="Company"></select>' : ''}</div>
+    <div id="agent"></div>${familyHtml(SH)}<section id="view"><div class="loading">Loading…</div></section>
   </main>${tabbarHtml(SH)}</div>`;
   document.querySelectorAll('.nav').forEach((b) => (b.onclick = () => go(b.dataset.m)));
   if ($('#so')) $('#so').onclick = signOut;
@@ -277,13 +281,9 @@ function shell() {
   if (!window.__whoBound) { window.__whoBound = true; document.addEventListener('click', (e) => { const m = $('#whoMenu'); if (m && !m.hidden && !e.target.closest('#whoMenu')) m.hidden = true; }); }
   { const on = document.querySelector('.navpills .nav.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   if ($('#lb')) $('#lb').onclick = () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); };
-  $('#cf').onsubmit = (e) => { e.preventDefault(); const q = $('#cmd').value.trim(); if (!q) return; if (isStaffUser()) agent(q); else { pendingQuestion = q; go('eai'); } };
-  ['Hire Omar Al-Maktoum as Senior Frontend Engineer, AED 22,000, start Nov 1', 'Ahmed Khan wants 3 days annual leave from 26 Oct', 'Salary certificate for Priya Menon addressed to Emirates NBD'].forEach((c) => {
-    const b = document.createElement('button'); b.className = 'chip'; b.type = 'button'; b.textContent = c; b.onclick = () => { $('#cmd').value = c; agent(c); }; $('#chips').appendChild(b);
-  });
-  if (!isStaffUser() || cur !== 'dash') $('#chips').hidden = true;
+  $('#askBtn').onclick = () => palette(SH);
   wireShell(SH);
-  prefetch(isStaffUser() ? ['/employees?status=active', '/payroll/runs', '/dashboard', '/documents/expiring', '/leave'] : ['/me/home', '/me/payslips', '/me/leave', '/me/requests']);
+  prefetch(isStaffUser() ? ['/employees', '/dashboard', '/documents/expiring', ...(seesPay() ? ['/payroll/runs'] : [])] : ['/me/home', '/me/payslips', '/me/leave', '/me/requests']);
   translateTree($('#root'), L);
   wireThemeButton();
   loadBell();
@@ -311,7 +311,7 @@ async function loadBell() {
     panel.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => { panel.hidden = true; go(b.dataset.link); }));
   } catch { /* bell is optional */ }
 }
-function go(m) { if (m === 'emp') { EMP_OPEN = ''; try { localStorage.removeItem('wasl_empid'); } catch {} } cur = m; location.hash = m; shell(); }
+function go(m) { m = canon(m); if (m === 'emp') { EMP_OPEN = ''; try { localStorage.removeItem('wasl_empid'); } catch {} } cur = m; location.hash = m; shell(); scrollTo(0, 0); }
 const V = (html) => { $('#view').innerHTML = html; translateTree($('#view'), L); animateView($('#view')); };
 // Entrance motion: staggered card rise + count-up numbers (skipped for reduced-motion users)
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -335,32 +335,33 @@ const pill = (cls, txt) => `<span class="pill ${cls}">${esc(txt)}</span>`;
 // ---------------- Views ----------------
 const views = {
   async dash() {
-    const [d, runs, emps] = await Promise.all([api('/dashboard'), api('/payroll/runs'), api('/employees?status=active')]);
+    const pay = seesPay(); const opt = (p) => api(p).catch(() => null);
+    const [d, ap, emps, ws, runs, fine] = await Promise.all([api('/dashboard'), opt('/approvals?count=1'), api('/employees?status=active'), opt('/workspace'), pay ? opt('/payroll/runs') : null, pay ? opt('/fines?days=90') : null]);
     const k = (f) => (f >= 100000000 ? `${Math.round(f / 100000)}k` : AED0(f));
-    const first = (me.name || '').split(' ')[0];
-    const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
-    V(`<div class="eyebrow">${esc(today)}</div>
-    <h1>Good day, <em>${esc(first)}</em></h1><p class="sub">Everything due across your establishments this month, ranked by risk.</p>
-    <div class="grid g4">
-      <div class="panel stat"><div class="v">${d.headcount}</div><span class="lbl">Active employees</span><div class="d">${d.nationals} UAE nationals</div></div>
-      <div class="panel stat"><div class="v num">${d.lastRun ? k(d.lastRun.totals?.netFils || 0) : '—'}</div><span class="lbl">Latest net payroll · AED</span><div class="d">${d.lastRun ? `${d.lastRun.period} · ${esc(d.lastRun.status.replace('_', ' '))}` : 'No run yet'}</div></div>
-      <div class="panel stat"><div class="v ${d.expiringCount ? 'warn' : ''}">${d.expiringCount}</div><span class="lbl">Docs expiring ≤ 30 days</span><div class="d">Visas, Emirates IDs, licences</div></div>
-      <div class="panel stat"><div class="v num ${d.exposureFils ? 'bad' : ''}">${k(d.exposureFils)}</div><span class="lbl">Penalty risk · AED / month</span><div class="d">${d.exposureFils ? 'Emiratisation slot unfilled' : 'No quota gap'}</div></div>
+    const first = (me.name || '').split(' ')[0]; const today = new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' });
+    const todo = d.actions.filter((a) => a.go !== 'approvals'); const stat = (v, l, sub, m, cls = '') => `<button class="panel stat tap" data-go="${m}"><div class="v num ${cls}">${v}</div><span class="lbl">${l}</span><div class="d">${sub}</div></button>`;
+    V(`<div class="eyebrow">${esc(today)}</div><h1>Good day, <em>${esc(first)}</em></h1>
+    ${briefHtml(ap, d)}
+    <div class="grid ${fine ? 'g3' : ''} homework"><div class="panel ${fine ? 'span2' : ''}"><h2>Needs attention</h2><div class="list">
+      ${todo.length ? todo.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}</div></div>${fine ? fineCardHtml(fine) : ''}</div>
+    <div class="grid ${d.scope === 'team' ? 'g3' : 'g4'}" style="margin-top:16px">
+      ${d.scope === 'team' ? `${stat(d.headcount, 'People in your team', 'Everyone who reports to you', 'emp')}${stat(d.pendingLeave, 'Leave requests waiting', 'For your decision', 'approvals')}${stat(d.expiringCount, 'Documents expiring', 'In the next 30 days', 'docs', d.expiringCount ? 'warn' : '')}`
+        : `${stat(d.headcount, 'Active employees', `${d.nationals} UAE nationals`, 'emp')}${stat(d.lastRun ? k(d.lastRun.totals?.netFils || 0) : '—', 'Latest net payroll · AED', d.lastRun ? `${fmtMonth(d.lastRun.period)} · ${esc(d.lastRun.status.replace('_', ' '))}` : 'No payroll yet', 'pay')}${stat(d.expiringCount, 'Documents expiring', 'In the next 30 days', 'docs', d.expiringCount ? 'warn' : '')}${stat(k(d.exposureFils), 'Emiratisation charge · AED a month', d.exposureFils ? 'Because of unfilled roles' : 'Target met', 'emi', d.exposureFils ? 'bad' : '')}`}
     </div>
-    <div class="grid g3" style="margin-top:16px">
-      <div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div><h2 style="margin:0">Net payroll</h2><div style="color:var(--muted);font-size:13px">AED thousands · hover for each month</div></div>
-        <div class="seg" role="group" aria-label="Range"><button data-r="6">6M</button><button data-r="12" class="on">12M</button></div></div>
-        <div class="chart" id="chart"></div></div>
-      <div class="panel"><h2>Headcount by team</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>
-    </div>
-    <div class="panel" style="margin-top:16px"><h2>Needs attention</h2><div class="list">
-      ${d.actions.length ? d.actions.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}
-    </div></div>`);
-    document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+    ${ws ? workspaceHtml(ws, false) : ''}
+    <div class="grid ${runs ? 'g3' : ''}" style="margin-top:16px">
+      ${runs ? `<div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div><h2 style="margin:0">Net payroll</h2><div style="color:var(--muted);font-size:13px">AED thousands</div></div>
+        <div class="seg" id="rangeSeg" role="group" aria-label="Range"><button data-r="6">6 months</button><button data-r="12" class="on">12 months</button></div></div>
+        <div class="chart" id="chart"></div></div>` : ''}
+      <div class="panel"><h2>${d.scope === 'team' ? 'Your team by department' : 'People by team'}</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>
+    </div>`);
+    wireHome($('#view')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
+
+
 
     // Interactive payroll trend
-    const series = runs.filter((r) => r.totals?.netFils).sort((a, b) => a.period.localeCompare(b.period)).map((r) => ({ p: r.period, v: r.totals.netFils / 100000 }));
+    const series = (runs || []).filter((r) => r.totals?.netFils).sort((a, b) => a.period.localeCompare(b.period)).map((r) => ({ p: r.period, v: r.totals.netFils / 100000 }));
     const drawChart = (n) => {
       const data = series.slice(-n);
       const el = $('#chart');
@@ -389,12 +390,12 @@ const views = {
         $('#hl').setAttribute('x1', pts[i][0]); $('#hl').setAttribute('x2', pts[i][0]);
         $('#hc').setAttribute('cx', pts[i][0]); $('#hc').setAttribute('cy', pts[i][1]);
         tip.hidden = false; tip.style.left = `${(pts[i][0] / 680) * 100}%`;
-        tip.innerHTML = `<small>${esc(data[i].p)}</small><span class="num">AED ${data[i].v.toFixed(1)}k</span>`;
+        tip.innerHTML = `<small>${esc(fmtMonth(data[i].p))}</small><span class="num">AED ${data[i].v.toFixed(1)}k</span>`;
       };
       svg.onmouseleave = () => { $('#hov').setAttribute('visibility', 'hidden'); tip.hidden = true; };
     };
-    document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); drawChart(+b.dataset.r); }));
-    drawChart(12);
+    document.querySelectorAll('#rangeSeg button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#rangeSeg button').forEach((x) => x.classList.toggle('on', x === b)); drawChart(+b.dataset.r); }));
+    if (runs) drawChart(12);
 
     // Team bars
     const byDept = {}; emps.forEach((e) => { const k2 = e.department || 'Other'; (byDept[k2] ||= []).push(e); });
@@ -427,13 +428,19 @@ const views = {
   async pay() {
     const [ests, runs, emps] = await Promise.all([api('/establishments'), api('/payroll/runs'), api('/employees')]);
     const est = (EST && ests.find((e) => e._id === EST)) || ests.find((e) => e.jurisdiction === 'MAINLAND') || ests[0];
-    const now = new Date(); const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const thisPeriod = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }).slice(0, 7); const period = sessionStorage.getItem('wasl_period') || thisPeriod;
+    const mine = runs.filter((r) => String(r.establishmentId) === String(est._id) && (r.type || 'regular') === 'regular').sort((a, b) => b.period.localeCompare(a.period));
+    const monthPick = `<label class="sr" for="payMonth">Month</label><select id="payMonth" class="btn">${[...new Set([thisPeriod, period, ...mine.map((r) => r.period)])].sort().reverse().map((x) => `<option value="${x}" ${x === period ? 'selected' : ''}>${fmtMonth(x)}</option>`).join('')}</select>`;
+    const wireMonth = () => { $('#payMonth').onchange = (e) => { sessionStorage.setItem('wasl_period', e.target.value); views.pay().catch(fail); }; };
     let run = runs.find((r) => r.period === period && String(r.establishmentId) === String(est._id) && (r.type || 'regular') === 'regular');
     const extraRuns = runs.filter((r) => String(r.establishmentId) === String(est._id) && r.type && r.type !== 'regular');
     if (!run) {
-      V(`<div class="eyebrow">${esc(est.name)}</div><h1>Payroll <em>studio</em></h1>
-      <div class="panel"><p>No payroll computed for ${period} yet. Computing pulls salaries, overtime, unpaid leave and loans, then runs every WPS check.</p><button class="btn pri" id="comp">Compute ${period} payroll</button></div>`);
-      $('#comp').onclick = () => compute(est._id, period); return;
+      const last = mine.find((r) => r.period < period); const maker = has('payroll_maker', 'hr_admin');
+      V(`<div class="eyebrow">${esc(est.name)}</div><div class="aphead"><h1>${esc(t('pay'))}</h1>${monthPick}</div>
+      <div class="steps">${['Calculate', 'Check & send', 'Approve', 'Bank file (SIF)'].map((x, n) => `<span class="${n ? '' : 'on'}">${x}</span>`).join('')}</div>
+      <div class="panel paystart"><h2>${fmtMonth(period)} is not calculated yet</h2><p>Wasl adds up salaries, overtime, unpaid leave and loans, then checks everything the bank would reject.</p>${maker ? `<button class="btn pri big-btn" id="comp">Calculate ${fmtMonth(period)}</button>` : '<p class="note">The payroll team calculates it first. You approve it after that.</p>'}
+      ${last ? `<p class="xmuted">Last payroll: ${fmtMonth(last.period)}, AED ${AED(last.totals?.netFils)} · <button class="linkbtn" id="lastRun">Open it</button></p>` : ''}</div>`);
+      wireMonth(); if ($('#comp')) $('#comp').onclick = (e) => { e.target.disabled = true; compute(est._id, period); }; if ($('#lastRun')) $('#lastRun').onclick = () => { sessionStorage.setItem('wasl_period', last.period); views.pay().catch(fail); }; return;
     }
     run = await api(`/payroll/runs/${run._id}`);
     const pf = await api(`/payroll/runs/${run._id}/preflight`);
@@ -444,11 +451,11 @@ const views = {
     const fixedT = run.lines.reduce((a, l) => a + l.fixedFils, 0), varT = run.lines.reduce((a, l) => a + l.variableFils, 0), dedT = run.lines.reduce((a, l) => a + (l.deductionsFils || 0), 0);
     const gross = fixedT + varT + dedT || 1;
     const C = 2 * Math.PI * 52, seg = (f) => (f / gross) * C;
-    V(`<div class="eyebrow">${esc(est.name)} · RULE PACK ${esc(run.rulePack)}</div>
-    <h1>Payroll <em>studio</em> · ${run.period}</h1><p class="sub">Export stays locked until pre-flight passes and a different person approves.</p>
-    <div class="steps">${['Compute', 'Pre-flight & submit', 'Checker approval', 'SIF export'].map((s, i) => `<span class="${i < at + 1 ? 'done' : i === at + 1 ? 'on' : ''}">${s}</span>`).join('')}</div>
+    V(`<div class="eyebrow">${esc(est.name)}</div>
+    <div class="aphead"><h1>${esc(t('pay'))} · ${fmtMonth(run.period)}</h1>${monthPick}</div><p class="sub">The bank file unlocks when the checks pass and a different person approves.</p>
+    <div class="steps">${['Calculate', 'Check & send', 'Approve', 'Bank file (SIF)'].map((s, i) => `<span class="${i < at + 1 ? 'done' : i === at + 1 ? 'on' : ''}">${s}</span>`).join('')}</div>
     <div class="grid g3">
-      <div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Cost by team</h2><span style="font-size:13px;color:var(--muted)">Click a column to filter the register</span></div>
+      <div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Cost by team</h2><span style="font-size:13px;color:var(--muted)">Click a team to see its people</span></div>
         <div id="cols" style="display:flex;align-items:flex-end;gap:16px;height:220px;margin-top:18px;border-bottom:1px solid var(--line)"></div>
         <div id="colLabels" style="display:flex;gap:16px;margin-top:8px"></div></div>
       <div class="panel"><h2>Pay mix</h2><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">
@@ -465,29 +472,30 @@ const views = {
           <div><span style="display:inline-block;width:10px;height:10px;background:var(--warn);margin-inline-end:8px"></span>Deductions ${Math.round((dedT / gross) * 100)}%</div></div></div></div>
     </div>
     <div class="grid g3" style="margin-top:16px">
-      <div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0" id="regTitle">Register · all teams</h2><button class="btn sm" id="regAll" hidden>Show all teams</button></div>
+      <div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0" id="regTitle">Everyone’s pay · all teams</h2><button class="btn sm" id="regAll" hidden>Show all teams</button></div>
         <div class="tw" style="margin-top:10px"><table><thead><tr><th>Employee</th><th>Team</th><th class="r">Fixed</th><th class="r">Variable</th><th class="r">Net</th><th>Status</th>${released ? '<th>Payslip</th>' : ''}</tr></thead><tbody id="reg"></tbody></table></div></div>
-      <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">WPS pre-flight</h2>${pf.blocking ? pill('p-bad', `${pf.blocking} blocking`) : pill('p-ok', 'No blocking errors')}</div>
+      <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Checks before the bank</h2>${pf.blocking ? pill('p-bad', `${pf.blocking} to fix`) : pill('p-ok', 'All clear')}</div>
         <div class="meter" style="margin:12px 0 4px"><i id="pfBar" style="width:0%"></i></div>
         <div id="pfList"></div>
-        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap" id="acts"><button class="btn" id="rerun">Re-run checks</button></div></div>
+        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap" id="acts"><button class="btn" id="rerun">Check again</button></div></div>
     </div><div id="sifOut"></div>
     <div class="grid g2" style="margin-top:16px">
       <div class="panel"><h2>Payslips</h2>
-        ${released ? `<p style="margin:0 0 12px;color:var(--muted)">Bilingual payslips are ready. Releasing notifies every employee in My Workspace, and by email or WhatsApp where configured.</p><button class="btn pri" id="relSlips">Release payslips</button>` : '<p style="margin:0;color:var(--muted)">Payslips become available once this payroll is approved by a checker.</p>'}
-        <h2 style="margin-top:22px">Off-cycle payment</h2>
+        ${released ? `<p style="margin:0 0 12px;color:var(--muted)">Payslips are ready in English and Arabic. Everyone gets a message when you release them.</p><button class="btn pri" id="relSlips">Release payslips</button>` : '<p style="margin:0;color:var(--muted)">Payslips are ready once this payroll is approved.</p>'}
+        <h2 style="margin-top:22px">Extra payment</h2>
         <form id="ocForm" class="form"><div class="field" style="grid-column:1/-1"><label class="lbl" for="ocTitle">Title</label><input id="ocTitle" placeholder="e.g. Eid bonus, missed overtime" required></div>
           <div class="field"><label class="lbl" for="ocEmp">Employee</label><select id="ocEmp">${emps.filter((e) => String(e.establishmentId) === String(est._id) && e.status !== 'exited').map((e) => `<option value="${e._id}">${esc(e.fullName)}</option>`).join('')}</select></div>
           <div class="field"><label class="lbl" for="ocAmt">Amount (AED)</label><input id="ocAmt" type="number" min="1" step="0.01" required></div>
-          <div style="grid-column:1/-1"><button class="btn" type="submit">Create off-cycle run</button></div></form></div>
-      <div class="panel"><h2>Off-cycle &amp; final settlement runs</h2>
-        ${extraRuns.length ? `<div class="list">${extraRuns.map((x) => `<div class="row"><div class="grow"><b style="font-weight:600">${esc(x.title || x.type)}</b><div style="font-size:12px;color:var(--muted)">${esc(x.period)} · ${esc(x.type)} #${x.runNo} · AED ${AED(x.totals?.netFils)}</div></div>${pill(x.status === 'draft' ? 'p-n' : x.status === 'pending_approval' ? 'p-warn' : 'p-ok', x.status.replace('_', ' '))}
-          ${x.status === 'draft' && has('payroll_maker', 'hr_admin') ? `<button class="btn sm" data-sub="${x._id}">Submit</button>` : ''}${x.status === 'pending_approval' && has('payroll_checker') ? `<button class="btn sm pri" data-appr="${x._id}">Approve</button>` : ''}${['approved', 'exported'].includes(x.status) ? `<button class="btn sm" data-sif="${x._id}">SIF</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">None yet. Final settlements are created from the Gratuity screen.</div>'}</div>
+          <div style="grid-column:1/-1"><button class="btn" type="submit">Create extra payment</button></div></form></div>
+      <div class="panel"><h2>Extra payments &amp; final pay</h2>
+        ${extraRuns.length ? `<div class="list">${extraRuns.map((x) => `<div class="row"><div class="grow"><b style="font-weight:600">${esc(x.title || x.type)}</b><div style="font-size:12px;color:var(--muted)">${fmtMonth(x.period)} · ${esc({ offcycle: 'extra payment', final: 'final pay' }[x.type] || x.type)} #${x.runNo} · AED ${AED(x.totals?.netFils)}</div></div>${pill(x.status === 'draft' ? 'p-n' : x.status === 'pending_approval' ? 'p-warn' : 'p-ok', x.status.replace('_', ' '))}
+          ${x.status === 'draft' && has('payroll_maker', 'hr_admin') ? `<button class="btn sm" data-sub="${x._id}">Submit</button>` : ''}${x.status === 'pending_approval' && has('payroll_checker') ? `<button class="btn sm pri" data-appr="${x._id}">Approve</button>` : ''}${['approved', 'exported'].includes(x.status) ? `<button class="btn sm" data-sif="${x._id}">SIF</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">None yet. Final pay is created from End of service.</div>'}</div>
     </div>`);
 
+    wireMonth();
     if ($('#relSlips')) $('#relSlips').onclick = async () => { try { const r2 = await api(`/payroll/runs/${run._id}/payslips/send`, { method: 'POST' }); toast(`Released ${r2.released} payslips${r2.channels.email || r2.channels.whatsapp ? ' (with email/WhatsApp)' : ''}`); } catch (e) { fail(e); } };
-    $('#ocForm').onsubmit = async (e) => { e.preventDefault(); try { await api('/payroll/offcycle', { method: 'POST', body: { establishmentId: est._id, period, title: $('#ocTitle').value, items: [{ employeeId: $('#ocEmp').value, amount: $('#ocAmt').value }] } }); toast('Off-cycle run created as draft'); views.pay(); } catch (err) { fail(err); } };
-    document.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = async () => { try { const r2 = await api(`/payroll/runs/${b.dataset.sub}/submit`, { method: 'POST' }); toast(r2.blocking ? `Blocked: ${r2.blocking} error(s)` : 'Sent to checker'); views.pay(); } catch (e) { fail(e); } }));
+    $('#ocForm').onsubmit = async (e) => { e.preventDefault(); try { await api('/payroll/offcycle', { method: 'POST', body: { establishmentId: est._id, period, title: $('#ocTitle').value, items: [{ employeeId: $('#ocEmp').value, amount: $('#ocAmt').value }] } }); toast('Extra payment created. Send it for approval next.'); views.pay(); } catch (err) { fail(err); } };
+    document.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = async () => { try { const r2 = await api(`/payroll/runs/${b.dataset.sub}/submit`, { method: 'POST' }); toast(r2.blocking ? `Blocked: ${r2.blocking} error(s)` : 'Sent for approval'); views.pay(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-appr]').forEach((b) => (b.onclick = async () => { try { await api(`/payroll/runs/${b.dataset.appr}/approve`, { method: 'POST' }); toast('Approved'); views.pay(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-sif]').forEach((b) => (b.onclick = async () => { try { const r2 = await api(`/payroll/runs/${b.dataset.sif}/sif`, { method: 'POST' }); const url = URL.createObjectURL(new Blob([r2.content], { type: 'text/plain' })); const a = document.createElement('a'); a.href = url; a.download = r2.filename; a.click(); } catch (e) { fail(e); } }));
 
@@ -497,9 +505,10 @@ const views = {
     let team = null;
     const drawReg = () => {
       const rows = run.lines.filter((l) => !team || deptOf[String(l.employeeId)] === team);
-      $('#reg').innerHTML = rows.map((l) => `<tr><td>${esc(l.employeeName)}</td><td style="color:var(--muted)">${esc(deptOf[String(l.employeeId)] || '')}</td><td class="r num">${AED(l.fixedFils)}</td><td class="r num">${AED(l.variableFils)}</td><td class="r num">${AED(l.netFils)}</td><td>${l.held ? pill('p-bad', 'Held') : l.flags.some((f) => f.severity === 'warn') ? pill('p-warn', 'Review') : l.unpaidLeaveDays ? pill('p-warn', `${l.unpaidLeaveDays}d unpaid`) : pill('p-ok', 'Ready')}</td>${released ? `<td><button class="btn sm" data-slip="${l.employeeId}">View</button></td>` : ''}</tr>`).join('');
+      $('#reg').innerHTML = rows.map((l) => `<tr><td>${esc(l.employeeName)}</td><td style="color:var(--muted)">${esc(deptOf[String(l.employeeId)] || '')}</td><td class="r num">${AED(l.fixedFils)}</td><td class="r num">${AED(l.variableFils)}</td><td class="r num">${AED(l.netFils)}</td><td>${l.held ? pill('p-bad', 'Held') : l.flags.some((f) => f.severity === 'warn') ? pill('p-warn', 'Review') : l.unpaidLeaveDays ? pill('p-warn', `${l.unpaidLeaveDays}d unpaid`) : pill('p-ok', 'Ready')}</td>${released ? `<td style="white-space:nowrap"><button class="btn sm" data-slip="${l.employeeId}">View</button> <button class="btn sm" data-why="${l.employeeId}">Explain</button></td>` : ''}</tr>`).join('');
+      document.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(run._id, b.dataset.why)));
       document.querySelectorAll('[data-slip]').forEach((b) => (b.onclick = () => openHtml(`/payroll/runs/${run._id}/payslips/${b.dataset.slip}`)));
-      $('#regTitle').textContent = `Register · ${team || 'all teams'}`; $('#regAll').hidden = !team;
+      $('#regTitle').textContent = `Everyone’s pay · ${team || 'all teams'}`; $('#regAll').hidden = !team;
       document.querySelectorAll('#cols button').forEach((b) => { const on = b.dataset.t === team; b.querySelector('i').style.background = team ? (on ? 'var(--accent)' : 'var(--line-2)') : 'var(--black)'; });
     };
     $('#cols').innerHTML = tlist.map(([n, v]) => `<button data-t="${esc(n)}" aria-label="${esc(n)} AED ${Math.round(v / 100000)} thousand" style="all:unset;cursor:pointer;flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px"><span class="num" style="font-size:12px;color:var(--muted)">${Math.round(v / 100000)}k</span><i style="display:block;width:100%;max-width:60px;height:0%;background:var(--black);border-radius:3px 3px 0 0;transition:height .6s cubic-bezier(.2,.8,.2,1),background .2s"></i></button>`).join('');
@@ -527,11 +536,11 @@ const views = {
 
     const acts = $('#acts');
     const btn = (label, fn, pri) => { const b = document.createElement('button'); b.className = `btn ${pri ? 'pri' : ''}`; b.textContent = label; b.onclick = () => fn().catch(fail); acts.appendChild(b); };
-    if (!run.locked && has('payroll_maker', 'hr_admin')) btn('Recompute', () => compute(est._id, period));
-    if (['draft', 'preflight_failed'].includes(run.status) && has('payroll_maker', 'hr_admin')) btn('Submit for approval', async () => { const r = await api(`/payroll/runs/${run._id}/submit`, { method: 'POST' }); toast(r.blocking ? `Blocked: ${r.blocking} error(s) to fix first` : 'Sent to checker'); shell(); }, true);
+    if (!run.locked && has('payroll_maker', 'hr_admin')) btn('Calculate again', () => compute(est._id, period));
+    if (['draft', 'preflight_failed'].includes(run.status) && has('payroll_maker', 'hr_admin')) btn('Send for approval', async () => { const r = await api(`/payroll/runs/${run._id}/submit`, { method: 'POST' }); toast(r.blocking ? `Blocked: ${r.blocking} error(s) to fix first` : 'Sent for approval'); shell(); }, true);
     if (run.status === 'pending_approval' && has('payroll_checker')) btn('Approve payroll', async () => { await api(`/payroll/runs/${run._id}/approve`, { method: 'POST' }); toast('Approved and locked'); shell(); }, true);
-    if (run.status === 'pending_approval' && !has('payroll_checker')) acts.insertAdjacentHTML('beforeend', `<span class="note" style="margin:0">Waiting for a payroll checker. Sign in as checker@alnoor.demo to approve.</span>`);
-    if (['approved', 'exported'].includes(run.status)) btn('Export .SIF', async () => {
+    if (run.status === 'pending_approval' && !has('payroll_checker')) acts.insertAdjacentHTML('beforeend', `<span class="note" style="margin:0">Waiting for the payroll approver. Whoever calculated it can’t approve it.</span>`);
+    if (['approved', 'exported'].includes(run.status)) btn('Get the bank file (SIF)', async () => {
       const r = await api(`/payroll/runs/${run._id}/sif`, { method: 'POST' });
       const url = URL.createObjectURL(new Blob([r.content], { type: 'text/plain' }));
       $('#sifOut').innerHTML = `<div class="panel" style="margin-top:16px"><h2>${esc(r.filename)}</h2><pre class="sif">${esc(r.content)}</pre><a class="btn pri" style="display:inline-block;margin-top:10px;text-decoration:none" href="${url}" download="${esc(r.filename)}">Download file</a></div>`;
@@ -543,8 +552,8 @@ const views = {
     const a = list.find((x) => x.applicable) || list[0];
     if (!a) { V(`<h1>${t('emi')}</h1><div class="panel empty">No establishments yet.</div>`); return; }
     const others = list.filter((x) => x !== a);
-    V(`<div class="eyebrow">RULE PACK ${esc(a.rulePack || '')}</div><h1>Emiratisation <em>shield</em></h1>
-    <p class="sub">Quota status from the versioned rule pack, plus a planner to compare hiring against paying the fine. Figures need legal validation.</p>
+    V(`<div class="eyebrow">${esc(a.establishment?.name || '')}</div><h1>${esc(t('emi'))}</h1>
+    <p class="sub">How many UAE nationals you need, who counts, and what each unfilled role costs. Confirm the figures with your legal adviser.</p>
     ${a.applicable ? `<div class="grid g2">
       <div class="panel"><div class="lbl">${esc(a.establishment.name)} · Tier ${a.tier} · ${a.headcount} staff</div>
         <div class="big" style="margin-top:8px">${a.qualifyingCount} <span style="color:var(--muted);font-size:24px">/ ${a.required}</span></div>
@@ -568,7 +577,7 @@ const views = {
     const upd = () => {
       const h = +$('#pH').value, w = +$('#pW').value;
       const quota = Math.min(a.required, a.qualifyingCount + h), gap = Math.max(0, a.required - quota);
-      const fine = gap * 9000 * 12, sub = Math.min(Math.round(w * 0.5), 7000), cost = h * (w - sub) * 12;
+      const fine = gap * ((a.contributionPerRoleFils || 0) / 100) * 12, sub = Math.min(Math.round(w * 0.5), 7000), cost = h * (w - sub) * 12;
       $('#pHv').textContent = h; $('#pWv').textContent = `AED ${w.toLocaleString('en-AE')}`;
       $('#pQ').textContent = `${quota}/${a.required}`; $('#pQ').style.color = gap ? 'var(--warn)' : 'var(--ok)';
       $('#pF').textContent = fine ? `AED ${fine.toLocaleString('en-AE')}` : 'None'; $('#pF').style.color = fine ? 'var(--bad)' : 'var(--ok)';
@@ -589,8 +598,8 @@ const views = {
     const week = Array.from({ length: 12 }, (_, i) => docs.filter((d) => d.daysLeft >= i * 7 && d.daysLeft < (i + 1) * 7));
     const overdue = docs.filter((d) => d.daysLeft < 0).length;
     const nextStep = { residence_visa: 'Medical fitness → EID biometrics → visa stamping', emirates_id: 'Typing centre application → biometrics', passport: 'Collect new passport scan', labour_card: 'MOHRE renewal', health_insurance: 'Insurer renewal quote', driving_licence: 'RTA renewal', trade_licence: 'DED renewal + tenancy contract', establishment_card: 'ICP online renewal' };
-    V(`<div class="eyebrow">NEXT 120 DAYS · ${docs.length} DOCUMENTS${overdue ? ` · ${overdue} OVERDUE` : ''}</div><h1>Compliance <em>radar</em></h1>
-    <p class="sub">Each point is a document. The closer to the centre, the sooner it expires. Click a point to open it.</p>
+    V(`<div class="eyebrow">Next 120 days · ${docs.length} documents${overdue ? ` · ${overdue} overdue` : ''}</div><h1>${esc(t('docs'))}</h1>
+    <p class="sub">Each dot is a document. The closer to the centre, the sooner it expires.</p>
     <style>@keyframes rdSweep{to{transform:rotate(360deg)}}.rd-sweep{transform-origin:180px 180px;animation:rdSweep 6s linear infinite}.rd-dot{cursor:pointer}.rd-dot:focus{outline:none}.rd-dot:focus circle:last-child{stroke:#fff}@media (prefers-reduced-motion:reduce){.rd-sweep{animation:none}}</style>
     <div class="grid g2">
       <div class="panel" style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
@@ -641,7 +650,7 @@ const views = {
   },
   async eosb() {
     const list = await api('/employees?status=active');
-    V(`<h1>${t('eosb')}</h1><p class="sub">Calculated on the server from the versioned rule pack, with every step shown.</p>
+    V(`<h1>${t('eosb')}</h1><p class="sub">Work out gratuity and final pay, with every step shown.</p>
     <div class="grid g2"><div class="panel"><div class="form">
       <div class="field" style="grid-column:1/-1"><label class="lbl" for="eE">Employee</label><select id="eE">${list.map((e) => `<option value="${e._id}">${esc(e.fullName)} · joined ${fmtDate(e.joinDate)}</option>`).join('')}</select></div>
       <div class="field"><label class="lbl" for="eD">Last working day</label><input id="eD" type="date" value="${new Date(Date.now() + 12 * 864e5).toISOString().slice(0, 10)}"></div>
@@ -661,9 +670,9 @@ const views = {
 
   async leave() {
     const list = await api('/leave');
-    V(`<h1>${t('leave')}</h1><p class="sub">Requests from the web, app, WhatsApp or the AI agent, with team overlap checks.</p>
+    V(`<h1>${t('leave')}</h1><p class="sub">Every request from the app, WhatsApp or Wasl. You are warned when two people in a team overlap.</p>
     <div class="panel"><div class="list">
-      ${list.map((l) => `<div class="row"><span class="av">${esc(ini(l.employeeId?.fullName || '?'))}</span><div class="grow"><b style="font-weight:500">${esc(l.employeeId?.fullName)}</b> · ${esc(l.type)} · <span class="mono">${fmtDate(l.startDate)} → ${fmtDate(l.endDate)}</span> (${l.days}d)
+      ${list.map((l) => `<div class="row"><span class="av">${esc(ini(l.employeeId?.fullName || '?'))}</span><div class="grow"><b style="font-weight:500">${esc(l.employeeId?.fullName)}</b> · ${esc(l.type)} · <span class="mono">${fmtRange(l.startDate, l.endDate)}</span> (${l.days}d)
         <div style="font-size:12px;color:var(--${l.overlaps?.length ? 'warn' : 'muted'})">${l.overlaps?.length ? `Overlaps ${esc(l.overlaps.join(', '))} in ${esc(l.employeeId?.department)}` : `Source: ${esc(l.source)}`}</div></div>
         ${l.status === 'pending' && has('hr_admin', 'manager') ? `<button class="btn sm" data-d="${l._id}" data-v="rejected">Reject</button><button class="btn sm pri" data-d="${l._id}" data-v="approved">Approve</button>` : pill(l.status === 'approved' ? 'p-ok' : l.status === 'rejected' ? 'p-bad' : 'p-n', l.status)}</div>`).join('') || '<div class="empty">No leave requests.</div>'}
     </div></div>`);
@@ -672,7 +681,7 @@ const views = {
 
   async audit() {
     const list = await api('/audit');
-    V(`<h1>${t('audit')}</h1><p class="sub">Append-only record of every change, approval, export and AI action.</p>
+    V(`<h1>${t('audit')}</h1><p class="sub">Every change, approval and export, with who did it and when. Nothing here can be edited.</p>
     <div class="panel tw"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Correlation</th></tr></thead><tbody>
     ${list.map((a) => `<tr><td class="mono">${new Date(a.createdAt).toLocaleString('en-AE')}</td><td>${pill(a.actorType === 'agent' ? 'p-g' : 'p-n', a.actorType)}</td><td class="mono">${esc(a.action)}</td><td>${esc(a.entity)}</td><td class="mono" style="font-size:11px">${esc((a.correlationId || '').slice(0, 8))}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No events yet.</td></tr>'}
     </tbody></table></div>`);
@@ -693,8 +702,8 @@ Object.assign(views, {
   async requests() {
     const [list, emps] = await Promise.all([api('/requests'), api('/employees?status=active')]);
     const open = list.filter((x) => ['open', 'in_progress'].includes(x.status));
-    V(`<div class="eyebrow">${open.length} OPEN · SLA TRACKED</div><h1>Request <em>centre</em></h1>
-    <p class="sub">Letters, bank changes and salary queries from employees. Approving a letter issues it with a reference number and digital stamp; approving a bank change updates the IBAN.</p>
+    V(`<div class="eyebrow">${open.length} open</div><h1>${esc(t('requests'))}</h1>
+    <p class="sub">Approving a letter issues it with a reference number and stamp. Approving a bank change updates the IBAN.</p>
     <div class="grid g3"><div class="panel span2"><div class="list">
       ${list.length ? list.map((x) => `<div class="row"><span class="av">${esc(ini(x.employeeId?.fullName || '?'))}</span><div class="grow"><b style="font-weight:600">${esc(x.employeeId?.fullName || '')}</b> · ${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType])}` : ''}
         <div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')}${x.addressee ? ` · to ${esc(x.addressee)}` : ''}${x.details ? ` · ${esc(x.details)}` : ''}${x.slaDueAt && ['open', 'in_progress'].includes(x.status) ? ` · due ${fmtDate(x.slaDueAt)}${new Date(x.slaDueAt) < new Date() ? ' (overdue)' : ''}` : ''}</div></div>
@@ -725,26 +734,27 @@ Object.assign(views, {
   // ---------- Setup: go-live checklist, CSV import, settings, rule registry ----------
   async setup() {
     const [ck, rules, settings, ests] = await Promise.all([api('/setup/checklist'), api('/rules'), api('/settings'), api('/establishments')]);
-    V(`<div class="eyebrow">${ck.done} OF ${ck.total} READY</div><h1>Go-live <em>setup</em></h1>
+    V(`<div class="eyebrow">${ck.done} of ${ck.total} ready</div><h1>${esc(t('setup'))}</h1>
     <p class="sub">Everything a new company needs before its first real payroll. Automatic checks update themselves; tick the manual ones when done.</p>
     <div class="meter" style="margin-bottom:18px"><i style="width:${(ck.done / ck.total) * 100}%"></i></div>
-    <div class="grid g2"><div class="panel"><h2>Go-live checklist</h2>
+    <div class="grid g2"><div class="panel"><h2>Before your first payroll</h2>
       ${ck.items.map((i) => `<div class="chk"><span class="ic ${i.ok ? 'ok' : 'warn'}">${i.ok ? '✓' : '!'}</span><div style="flex:1;min-width:0"><div>${esc(i.label)}</div>${i.detail ? `<div style="font-size:12px;color:var(--muted)">${esc(i.detail)}</div>` : ''}</div>
         ${i.manual ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap"><input type="checkbox" data-ck="${i.id}" ${i.ok ? 'checked' : ''} style="accent-color:var(--accent);width:18px;height:18px"> Done</label>` : ''}</div>`).join('')}</div>
     <div style="display:flex;flex-direction:column;gap:16px">
-      <div class="panel"><h2>Import employees</h2><p style="margin:0 0 12px;color:var(--muted);font-size:14px">Upload a CSV. Every row is validated (IBAN checksum, 14-digit labour card, dates, duplicates) before anything is saved.</p>
+      <div class="panel"><h2>Import employees</h2><p style="margin:0 0 12px;color:var(--muted);font-size:14px">Coming from Zoho, Bayzat or Excel? <button class="linkbtn" type="button" id="goSwitch">Switch to Wasl</button> matches your columns and proves the pay. Or fill in our template here.</p>
         <div class="form"><div class="field"><label class="lbl" for="impEst">Establishment</label><select id="impEst">${ests.map((e) => `<option value="${e._id}">${esc(e.name)}</option>`).join('')}</select></div>
         <div class="field"><label class="lbl" for="impFile">CSV file</label><input id="impFile" type="file" accept=".csv,text/csv"></div></div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn" id="impTpl">Download template</button><button class="btn" id="impCheck">Check file</button><button class="btn pri" id="impGo" disabled>Import</button></div>
         <div id="impOut" style="margin-top:12px"></div></div>
-      <div class="panel"><h2>Settings</h2><div class="field"><label class="lbl" for="capBasis">Gratuity cap basis</label><select id="capBasis"><option value="total" ${settings.gratuityCapBasis !== 'basic' ? 'selected' : ''}>Total remuneration (PRD default)</option><option value="basic" ${settings.gratuityCapBasis === 'basic' ? 'selected' : ''}>Basic salary</option></select></div>
+      <div class="panel"><h2>Settings</h2><div class="field"><label class="lbl" for="capBasis">Gratuity cap basis</label><select id="capBasis"><option value="total" ${settings.gratuityCapBasis !== 'basic' ? 'selected' : ''}>Total pay</option><option value="basic" ${settings.gratuityCapBasis === 'basic' ? 'selected' : ''}>Basic salary</option></select></div>
         <p class="note">Gratuity is capped at 24 months of wage. Confirm the basis with UAE employment counsel.</p></div>
     </div></div>
-    <div class="panel tw" style="margin-top:16px"><h2>Rule packs</h2><table><thead><tr><th>Profile</th><th>Version</th><th>Effective</th><th>Status</th><th>Gratuity</th><th>Annual leave</th><th>Emiratisation</th><th>Source</th></tr></thead><tbody>
+    <div class="panel tw" style="margin-top:16px"><h2>UAE rules in use</h2><table><thead><tr><th>Profile</th><th>Version</th><th>Effective</th><th>Status</th><th>Gratuity</th><th>Annual leave</th><th>Emiratisation</th><th>Source</th></tr></thead><tbody>
       ${rules.map((p) => `<tr><td><b style="font-weight:600">${esc(p.id)}</b></td><td class="mono">${esc(p.version)}</td><td class="mono">${esc(p.effectiveFrom)}${p.effectiveTo ? ` → ${esc(p.effectiveTo)}` : ''}</td><td>${pill(p.status === 'approved' ? 'p-ok' : 'p-warn', p.status)}</td>
         <td>${p.gratuity?.basis === 'dews' ? 'DEWS fund' : `${p.gratuity?.daysPerYearFirst5}/${p.gratuity?.daysPerYearAfter5} days, cap ${p.gratuity?.capMonthsOfWage}m ${p.gratuity?.capBasis || 'basic'}`}</td><td>${p.leave ? `${p.leave.annualDays} ${p.leave.annualDaysUnit || 'calendar'} days` : '—'}</td><td>${p.emiratisation ? 'MOHRE quota' : 'Not applied'}</td>
         <td style="font-size:12px;color:var(--muted);max-width:280px">${esc(p.source)}${(p.sourceUrls || []).map((u) => ` <a href="${esc(u)}" target="_blank" rel="noopener">link</a>`).join('')}</td></tr>`).join('')}</tbody></table></div>`);
     document.querySelectorAll('[data-ck]').forEach((c) => (c.onchange = async () => { try { await api('/setup/checklist', { method: 'PATCH', body: { id: c.dataset.ck, ok: c.checked } }); views.setup(); } catch (e) { fail(e); } }));
+    if ($('#goSwitch')) $('#goSwitch').onclick = () => go('switch');
     $('#capBasis').onchange = async () => { try { await api('/settings', { method: 'PATCH', body: { gratuityCapBasis: $('#capBasis').value } }); toast('Saved'); } catch (e) { fail(e); } };
     $('#impTpl').onclick = async () => { try { const res = await fetch(`${API}/import/template`, { headers: { Authorization: `Bearer ${token}` } }); const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = 'wasl-employee-template.csv'; a.click(); } catch (e) { fail(e); } };
     let csv = '';
@@ -778,15 +788,15 @@ Object.assign(views, {
         <div class="panel stat"><div class="v">${bal.annual.remaining}</div><span class="lbl">Annual leave remaining</span><div class="d">of ${bal.annual.entitlement} · ${esc(bal.annual.basis)}</div></div>
         <div class="panel stat"><div class="v">${bal.sick.fullPayLeft}</div><span class="lbl">Full-pay sick days left</span><div class="d">${bal.sick.taken} taken this year</div></div>
         <div class="panel stat"><div class="v num" style="font-size:40px">${esc(p.employeeNo)}</div><span class="lbl">Employee number</span><div class="d">${esc(p.jobTitle || '')}</div></div>
-        <div class="panel stat"><div class="v num" style="font-size:40px">${fmtDate(p.joinDate).slice(0, 4)}</div><span class="lbl">Joined</span><div class="d">${fmtDate(p.joinDate)}</div></div></div>
+        <div class="panel stat"><div class="v num" style="font-size:40px">${new Date(p.joinDate).getUTCFullYear()}</div><span class="lbl">Joined</span><div class="d">${fmtDate(p.joinDate)}</div></div></div>
         <div class="panel" style="margin-top:16px"><h2>My details</h2><table><tbody>
           <tr><td style="color:var(--muted)">Department</td><td>${esc(p.department || '')}</td></tr><tr><td style="color:var(--muted)">Nationality</td><td>${esc(p.nationality || '')}</td></tr>
           <tr><td style="color:var(--muted)">Bank</td><td>${esc(p.bank?.bankName || '')} ${esc(p.bank?.ibanMasked || '')}</td></tr><tr><td style="color:var(--muted)">Contract</td><td>${esc(p.contractType || '')}</td></tr></tbody></table>
           <p class="note">To change your bank or personal details, send a request from My requests.</p></div>`);
     } else if (tab === 'payslips') {
       const list = await api('/me/payslips');
-      put(`<div class="panel"><h2>Payslips</h2>${list.length ? `<table><thead><tr><th>Period</th><th>Type</th><th class="r">Net</th><th></th></tr></thead><tbody>${list.map((x) => `<tr><td class="mono">${esc(x.period)}</td><td>${esc(x.type || 'regular')}</td><td class="r num">AED ${AED(x.netFils)}</td><td><button class="btn sm" data-ps="${x.runId}">View</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No payslips released yet.</div>'}</div>`);
-      body.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`)));
+      put(`<div class="panel"><h2>Payslips</h2>${list.length ? `<table><thead><tr><th>Period</th><th>Type</th><th class="r">Net</th><th></th></tr></thead><tbody>${list.map((x) => `<tr><td>${fmtMonth(x.period)}</td><td>${esc({ regular: 'Monthly', final: 'Final pay', offcycle: 'Extra payment' }[x.type || 'regular'] || x.type)}</td><td class="r num">AED ${AED(x.netFils)}</td><td><button class="btn sm" data-ps="${x.runId}">View</button> ${(x.type || 'regular') === 'regular' ? `<button class="btn sm pri" data-why="${x.runId}">Explain</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No payslips released yet.</div>'}</div>`);
+      body.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`))); body.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why)));
     } else if (tab === 'leave') {
       const list = await api('/me/leave');
       put(`<div class="grid g2"><div class="panel"><h2>Request leave</h2><form id="lvForm" class="form">
@@ -796,7 +806,7 @@ Object.assign(views, {
         <div class="field" style="grid-column:1/-1"><label class="lbl" for="lvR">Reason</label><input id="lvR"></div>
         <div id="lvPrev" style="grid-column:1/-1"></div>
         <div style="grid-column:1/-1;display:flex;gap:8px"><button class="btn" type="button" id="lvCheck">Check policy</button><button class="btn pri" type="submit">Submit</button></div></form></div>
-        <div class="panel"><h2>My leave</h2>${list.length ? `<div class="list">${list.map((x) => `<div class="row"><div class="grow">${esc(x.type)} · <span class="mono">${fmtDate(x.startDate)} → ${fmtDate(x.endDate)}</span> (${x.days}d)${x.unpaidDays ? `<div style="font-size:12px;color:var(--warn)">${x.unpaidDays} unpaid day(s)</div>` : ''}</div>${statusPill(x.status)}</div>`).join('')}</div>` : '<div class="empty">No leave yet.</div>'}</div></div>`);
+        <div class="panel"><h2>My leave</h2>${list.length ? `<div class="list">${list.map((x) => `<div class="row"><div class="grow">${esc(x.type)} · <span class="mono">${fmtRange(x.startDate, x.endDate)}</span> (${x.days}d)${x.unpaidDays ? `<div style="font-size:12px;color:var(--warn)">${x.unpaidDays} unpaid day(s)</div>` : ''}</div>${statusPill(x.status)}</div>`).join('')}</div>` : '<div class="empty">No leave yet.</div>'}</div></div>`);
       const bodyOf = () => ({ type: $('#lvType').value, startDate: $('#lvS').value, endDate: $('#lvE').value, reason: $('#lvR').value || undefined, childBirthDate: $('#lvBirth').value || undefined });
       $('#lvType').onchange = () => { $('#lvBirthWrap').hidden = $('#lvType').value !== 'parental'; };
       $('#lvCheck').onclick = async () => { try { const ev = await api('/leave', { method: 'POST', body: { ...bodyOf(), preview: true } }); showLeavePreview($('#lvPrev'), ev); } catch (e) { fail(e); } };
@@ -900,7 +910,7 @@ views.eosb = async () => {
       $('#fsGo').disabled = false;
     } catch (e) { fail(e); }
   };
-  $('#fsGo').onclick = async () => { try { await api('/payroll/settlements', { method: 'POST', body: body() }); toast('Final settlement created as a draft run. Submit it from Payroll & WPS.'); $('#fsGo').disabled = true; } catch (e) { fail(e); } };
+  $('#fsGo').onclick = async () => { try { await api('/payroll/settlements', { method: 'POST', body: body() }); toast('Final settlement created as a draft run. Send it for approval from Payroll.'); $('#fsGo').disabled = true; } catch (e) { fail(e); } };
 };
 
 views.leave = async () => {
@@ -922,18 +932,18 @@ views.leave = async () => {
 };
 
 async function compute(establishmentId, period) {
-  try { await api('/payroll/runs', { method: 'POST', body: { establishmentId, period } }); toast('Payroll computed'); views.pay(); } catch (e) { fail(e); }
+  try { await api('/payroll/runs', { method: 'POST', body: { establishmentId, period } }); toast('Payroll calculated'); views.pay(); } catch (e) { fail(e); }
 }
 
 function ibanForm(id, td) {
   td.innerHTML = `<form style="display:flex;gap:6px"><input class="mono" style="min-width:0;width:210px;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)" placeholder="AE.. 23 characters" required><button class="btn sm pri">Save</button></form>`;
-  td.querySelector('form').onsubmit = async (e) => { e.preventDefault(); try { await api(`/employees/${id}/bank`, { method: 'PATCH', body: { iban: td.querySelector('input').value.replace(/\s/g, '') } }); toast('IBAN updated. Recompute payroll to clear the hold.'); views.emp(); } catch (err) { fail(err); } };
+  td.querySelector('form').onsubmit = async (e) => { e.preventDefault(); try { await api(`/employees/${id}/bank`, { method: 'PATCH', body: { iban: td.querySelector('input').value.replace(/\s/g, '') } }); toast('IBAN updated. Calculate payroll again to clear the hold.'); views.emp(); } catch (err) { fail(err); } };
 }
 
 // ---------------- AI agent ----------------
 async function agent(q) {
   const slot = $('#agent');
-  slot.innerHTML = `<div class="agent"><div class="loading" style="padding:0">Reading your instruction…</div></div>`;
+  slot.innerHTML = `<div class="agent"><div class="loading" style="padding:0">Reading your request…</div></div>`; scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' });
   try {
     const p = await api('/agent/propose', { method: 'POST', body: { command: q } });
     slot.innerHTML = `<div class="agent"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">${esc(p.title)}</h2>${p.valid ? pill('p-g', 'Needs your approval') : pill('p-warn', 'More detail needed')}</div>
@@ -960,7 +970,6 @@ function locCell(a) {
   return where || '<span style="color:var(--bad)">No GPS</span>';
 }
 const flagPills = (flags = []) => flags.map((f) => pill(f.code === 'LATE' || f.code === 'LOW_GPS_ACCURACY' ? 'p-warn' : f.code === 'OVERTIME' || f.code === 'HR_APPROVED' ? 'p-n' : 'p-bad', { LATE: 'Late', OUTSIDE_GEOFENCE: 'Outside site', NO_GPS: 'No GPS', LOW_GPS_ACCURACY: 'Weak GPS', OVERTIME: 'Overtime', HR_APPROVED: 'HR approved' }[f.code] || f.code)).join(' ');
-let assistantLog = [];
 let pendingQuestion = '';
 
 function getLocation() {
@@ -1150,23 +1159,24 @@ Object.assign(views, {
     const an = h.balances.annual || {}; const annPct = an.entitlement ? Math.min(100, (an.remaining / an.entitlement) * 100) : 0;
     V(`<div class="eyebrow">${esc(today)} · ${esc(h.profile.establishment || '')}</div>
     <h1>Hello, <em>${esc(first)}</em></h1><p class="sub">${esc(h.profile.jobTitle || '')} · ${esc(h.profile.department || '')} · ${esc(h.profile.employeeNo)}</p>
-    <div class="grid emp-top">
+    <div id="faceSlot"></div><div class="grid emp-top">
       <div id="clockSlot">${clockCardHtml(h.today, h.shift, h.site)}</div>
       <div class="panel"><h2>Quick actions</h2><div class="qa">
-        ${[['eclock', 'My attendance', ICONS.eclock], ['eleave', 'Apply for leave', ICONS.leave], ['epay', 'My payslips', ICONS.pay], ['ereq', 'Salary certificate', ICONS.requests], ['edocs', 'My documents', ICONS.docs], ['etag', 'My ID tag', ICONS.etag], ['eai', 'Ask HR assistant', ICONS.eai]]
-          .map(([go2, label, ic]) => `<button class="qa-btn" data-go="${go2}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div></div>
+${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New expense claim'], ['epay', 'Payslips'], ['eshift', 'My shifts'], ['etag', 'My ID card'], ['eask', 'Ask Wasl']]
+          
+          .map(([go2, label]) => `<button class="qa-btn" data-go="${go2}">${icon(ICONS[go2], 22)}<span>${label}</span></button>`).join('')}</div></div>
     </div>
     <div class="grid g4" style="margin-top:16px">
       <div class="panel stat"><div class="v">${an.remaining ?? '—'}</div><span class="lbl">Annual leave left</span><div class="meter" style="margin-top:10px"><i style="width:${annPct}%"></i></div><div class="d">of ${an.entitlement ?? '—'} days</div></div>
       <div class="panel stat"><div class="v">${h.balances.sick?.fullPayLeft ?? '—'}</div><span class="lbl">Full-pay sick days</span><div class="d">${h.balances.sick?.taken ?? 0} taken this year</div></div>
       <div class="panel stat"><div class="v">${h.month.daysPresent}</div><span class="lbl">Days present this month</span><div class="d">${h.month.lateDays} late · ${h.month.hoursWorked} h worked</div></div>
-      <div class="panel stat"><div class="v num">${lastPay ? Math.round(lastPay.netFils / 100).toLocaleString('en-AE') : '—'}</div><span class="lbl">Last net pay · AED</span><div class="d">${lastPay ? esc(lastPay.period) : 'No payslip yet'}</div></div>
+      <div class="panel stat"><div class="v num">${lastPay ? Math.round(lastPay.netFils / 100).toLocaleString('en-AE') : '—'}</div><span class="lbl">Last net pay · AED</span><div class="d">${lastPay ? esc(fmtMonth(lastPay.period)) : 'No payslip yet'}</div></div>
     </div>
     <div class="grid g3" style="margin-top:16px">
-      <div class="panel"><h2>Pay history</h2>${pays.length ? `<div class="paybars">${pays.map((p) => `<button class="paybar" data-ps="${p.runId}" title="${esc(p.period)}: AED ${AED(p.netFils)}"><span class="num">${Math.round(p.netFils / 100000 * 10) / 10}k</span><i style="height:${Math.max(6, (p.netFils / maxPay) * 100)}%"></i><small>${esc(p.period.slice(5))}</small></button>`).join('')}</div><div style="font-size:12px;color:var(--muted);margin-top:28px">Tap a bar to open that payslip.</div>` : '<div class="empty">Payslips appear here once HR releases them.</div>'}</div>
+      <div class="panel"><h2>Pay history</h2>${pays.length ? `<div class="paybars">${pays.map((p) => `<button class="paybar" data-ps="${p.runId}" title="${esc(fmtMonth(p.period))}: AED ${AED(p.netFils)}"><span class="num">${Math.round(p.netFils / 100000 * 10) / 10}k</span><i style="height:${Math.max(6, (p.netFils / maxPay) * 100)}%"></i><small>${esc(p.period.slice(5))}</small></button>`).join('')}</div><div class="xrow" style="margin-top:28px"><button class="btn sm pri" data-why="${lastPay.runId}">Explain my last payslip</button><span class="xmuted">or tap a bar to open it</span></div>` : '<div class="empty">Payslips appear here once HR releases them.</div>'}</div>
       <div class="panel"><h2>Coming up</h2><div class="list">
-        ${h.upcomingLeave.map((l) => `<div class="row"><span class="sev" style="background:var(--accent)"></span><div class="grow">${esc(l.type)} leave<div style="font-size:12px;color:var(--muted)">${fmtDate(l.startDate)} → ${fmtDate(l.endDate)}</div></div>${statusPill(l.status)}</div>`).join('')}
-        ${h.holidays.map((x) => `<div class="row"><span class="sev" style="background:var(--ok)"></span><div class="grow">${esc(x.name)}<div style="font-size:12px;color:var(--muted)">${esc(x.date)}${x.estimated ? ' · estimated' : ''}</div></div>${pill('p-ok', 'Public holiday')}</div>`).join('')}
+        ${h.upcomingLeave.map((l) => `<div class="row"><span class="sev" style="background:var(--accent)"></span><div class="grow">${esc(l.type)} leave<div style="font-size:12px;color:var(--muted)">${fmtRange(l.startDate, l.endDate)}</div></div>${statusPill(l.status)}</div>`).join('')}
+        ${h.holidays.map((x) => `<div class="row"><span class="sev" style="background:var(--ok)"></span><div class="grow">${esc(x.name)}<div style="font-size:12px;color:var(--muted)">${esc(fmtDate(x.date))}${x.estimated ? ' · expected date' : ''}</div></div>${pill('p-ok', 'Public holiday')}</div>`).join('')}
       </div></div>
       <div class="panel"><h2>My documents</h2><div class="list">
         ${h.documents.length ? h.documents.map((d) => `<div class="row"><div class="grow">${esc(DOC_LABEL[d.docType] || d.docType)}<div style="font-size:12px;color:var(--muted)">Expires ${fmtDate(d.expiryDate)}</div></div>${pill(d.daysLeft < 0 ? 'p-bad' : d.daysLeft <= 30 ? 'p-warn' : 'p-ok', d.daysLeft < 0 ? 'Expired' : `${d.daysLeft} days`)}</div>`).join('') : '<div class="empty">No documents on file.</div>'}
@@ -1175,6 +1185,8 @@ Object.assign(views, {
     <div class="panel" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">My requests</h2><button class="btn sm" data-go="ereq">New request</button></div>
       <div class="list" style="margin-top:6px">${h.requests.length ? h.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}</div></div>${statusPill(x.status)}</div>`).join('') : '<div class="empty">No requests yet.</div>'}</div></div>`);
     wireClockCard(h.today, () => views.ehome().catch(fail));
+    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true });
+    document.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why)));
     document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
     document.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`)));
   },
@@ -1185,8 +1197,8 @@ Object.assign(views, {
     SITE = t0.site ? { ...t0.site, label: t0.site.label || t0.site.name } : null;
     const s = hist.summary;
     const months = Array.from({ length: 4 }, (_, i) => { const d = new Date(); d.setMonth(d.getMonth() - i); return d.toISOString().slice(0, 7); });
-    V(`<div class="eyebrow">ATTENDANCE · ${esc(t0.date)}${t0.ramadan ? ' · RAMADAN HOURS' : ''}</div><h1>Clock <em>in &amp; out</em></h1>
-    <p class="sub">Clocking in checks your face (Face ID, or a selfie if it is not set up) and your GPS location; clocking out records your location. If you're away from the site (a delivery, say), clock in anyway: HR reviews it.</p>
+    V(`<div class="eyebrow">${esc(fmtDate(t0.date))}${t0.ramadan ? ' · Ramadan hours' : ''}</div><h1>${esc(t('eclock'))}</h1>
+    <p class="sub">Clock in with your face and location. Away from the site, on a delivery for example? Clock in anyway and HR will check it.</p>
     <div id="faceSlot"></div>
     <div class="grid g2">
       <div id="clockSlot">${clockCardHtml(t0.record, t0.site?.shift, t0.site)}</div>
@@ -1206,7 +1218,7 @@ Object.assign(views, {
     <div class="panel tw" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">History</h2>
       <div class="seg" role="group" aria-label="Month">${months.map((m) => `<button data-m="${m}" class="${m === month ? 'on' : ''}">${new Date(m + '-01').toLocaleDateString('en-GB', { month: 'short' })}</button>`).join('')}</div></div>
       <table style="margin-top:8px"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Notes</th><th></th></tr></thead><tbody>
-      ${hist.records.map((a) => `<tr><td class="mono">${esc(a.date)}</td><td class="num">${fmtTime(a.clockIn?.at)}</td><td class="num">${fmtTime(a.clockOut?.at)}</td><td class="num">${hmFromMin(a.minutesWorked)}</td><td>${flagPills(a.flags) || '<span style="color:var(--muted)">On time</span>'}</td><td>${a.hasPhoto ? `<button class="btn sm" data-ph="${a._id}">Photo</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No attendance this month.</td></tr>'}
+      ${hist.records.map((a) => `<tr><td>${esc(fmtDate(a.date))}</td><td class="num">${fmtTime(a.clockIn?.at)}</td><td class="num">${fmtTime(a.clockOut?.at)}</td><td class="num">${hmFromMin(a.minutesWorked)}</td><td>${flagPills(a.flags) || '<span style="color:var(--muted)">On time</span>'}</td><td>${a.hasPhoto ? `<button class="btn sm" data-ph="${a._id}">Photo</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No attendance this month.</td></tr>'}
       </tbody></table></div><div id="phView"></div>`);
     wireClockCard(t0.record, () => views.eclock().catch(fail));
     window.waslFace?.mountCard(document.getElementById('faceSlot'));
@@ -1214,45 +1226,19 @@ Object.assign(views, {
     document.querySelectorAll('[data-ph]').forEach((b) => (b.onclick = async () => { try { const r = await api(`/me/attendance/${b.dataset.ph}/photo`); $('#phView').innerHTML = `<div class="panel" style="margin-top:16px;max-width:360px"><h2>Clock-in photo</h2><img src="${r.photo}" alt="Clock-in photo" style="width:100%;border-radius:4px"></div>`; } catch (e) { fail(e); } }));
   },
 
-  async eleave() { localStorage.setItem('wasl_metab', 'leave'); await views.me(); empStrip('Leave', 'Apply for leave and track your requests. The policy check shows paid, half-paid and unpaid days before you submit.'); },
-  async epay() { localStorage.setItem('wasl_metab', 'payslips'); await views.me(); empStrip('Payslips', 'Open any payslip to view, print or save it as a PDF.'); },
-  async edocs() { localStorage.setItem('wasl_metab', 'docs'); await views.me(); empStrip('My documents', 'Your passport, visa, Emirates ID and other documents held by HR, with expiry dates.'); },
-  async ereq() { localStorage.setItem('wasl_metab', 'req'); await views.me(); empStrip('Requests', 'Ask for letters and certificates, update your bank or personal details, or raise a salary or IT query.'); },
-
-  async eai() {
-    V(`<div class="eyebrow">ASK IN ENGLISH, عربي, हिंदी, اردو, MALAYALAM OR TAGALOG</div><h1>HR <em>assistant</em></h1>
-    <p class="sub">Answers come from your own records (leave, payslips, documents, attendance). It never changes anything itself: it points you to the right button.</p>
-    <div class="panel chat"><div id="chatLog" class="chat-log" aria-live="polite"></div>
-      <div class="chips" id="chatChips" style="margin:10px 0"></div>
-      <form id="chatForm" class="cmd" style="margin:0"><label class="sr" for="chatIn">Message</label><input id="chatIn" autocomplete="off" placeholder="e.g. How many leave days do I have left?"><button class="btn pri sm" type="submit">Send</button></form></div>`);
-    const log = $('#chatLog');
-    const draw = () => {
-      log.innerHTML = assistantLog.length ? assistantLog.map((m) => `<div class="msg ${m.who}"><div class="bubble">${esc(m.text)}</div>${(m.actions || []).length ? `<div class="msg-actions">${m.actions.map((a) => `<button class="btn sm" data-go="${a.go}">${esc(a.label)}</button>`).join('')}</div>` : ''}</div>`).join('')
-        : '<div class="empty">Ask anything about your leave, pay, documents or attendance.</div>';
-      log.scrollTop = log.scrollHeight;
-      log.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
-    };
-    const ask = async (q) => {
-      assistantLog.push({ who: 'me', text: q }); assistantLog.push({ who: 'bot', text: '…' }); draw();
-      try { const r = await api('/me/assistant', { method: 'POST', body: { message: q } }); assistantLog[assistantLog.length - 1] = { who: 'bot', text: r.reply, actions: r.actions }; } catch (e) { assistantLog[assistantLog.length - 1] = { who: 'bot', text: e.message }; }
-      draw();
-    };
-    ['How many leave days do I have left?', 'Show my last payslip', 'I need a salary certificate for Emirates NBD', 'When does my visa expire?', 'Next public holiday?'].forEach((c) => {
-      const b = document.createElement('button'); b.className = 'chip'; b.type = 'button'; b.textContent = c; b.onclick = () => ask(c); $('#chatChips').appendChild(b);
-    });
-    $('#chatForm').onsubmit = (e) => { e.preventDefault(); const q = $('#chatIn').value.trim(); if (!q) return; $('#chatIn').value = ''; ask(q); };
-    draw();
-    if (pendingQuestion) { const q = pendingQuestion; pendingQuestion = ''; ask(q); }
-  },
+  async eleave() { localStorage.setItem('wasl_metab', 'leave'); await views.me(); empStrip(t('eleave'), 'Ask for leave and see what is left. You see paid, half-paid and unpaid days before you send it.'); },
+  async epay() { localStorage.setItem('wasl_metab', 'payslips'); await views.me(); empStrip(t('epay'), 'Open a payslip, or have every dirham explained in your language.'); },
+  async edocs() { localStorage.setItem('wasl_metab', 'docs'); await views.me(); empStrip(t('edocs'), 'Your passport, visa, Emirates ID and other documents held by HR, with expiry dates.'); },
+  async ereq() { localStorage.setItem('wasl_metab', 'req'); await views.me(); empStrip(t('ereq'), 'Ask for letters and certificates, update your bank or personal details, or raise a salary or IT query.'); },
 
   async etag() {
     const tg = await api('/me/tag');
     const { default: qrcode } = await import('./vendor/qrcode.mjs');
     const q = qrcode(0, 'M'); q.addData(tg.token); q.make();
-    V(`<div class="eyebrow">DIGITAL EMPLOYEE TAG</div><h1>My <em>ID tag</em></h1>
-    <p class="sub">Show this tag at a site kiosk or to your supervisor. The code is signed for your company, so it can't be copied to another person's record.</p>
+    V(`<div class="eyebrow">${esc(me.name)}</div><h1>${esc(t('etag'))}</h1>
+    <p class="sub">Show this card at a site tablet or to your supervisor. The code is signed for your company, so it can't be copied to another person's record.</p>
     <div class="idcard">
-      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(tg.establishment || '')}</b><small>EMPLOYEE TAG · بطاقة الموظف</small></div></div>
+      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(tg.establishment || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
       <div class="idcard-body">
         <div class="idcard-av">${esc(ini(tg.fullName))}</div>
         <div style="min-width:0"><div class="idcard-name">${esc(tg.fullName)}</div>${tg.fullNameAr ? `<div dir="rtl" style="color:var(--soft)">${esc(tg.fullNameAr)}</div>` : ''}
@@ -1270,8 +1256,8 @@ Object.assign(views, {
     const d = await api(`/attendance?date=${date}${estQ}`);
     const c = d.counts;
     const stateP = { in: pill('p-ok', 'On shift'), out: pill('p-n', 'Clocked out'), leave: pill('p-g', 'On leave'), absent: pill('p-bad', 'Not in') };
-    V(`<div class="eyebrow">LIVE ATTENDANCE · ${esc(currentEst()?.name || '')}</div><h1>Who's <em>in</em> today</h1>
-    <p class="sub">Every clock-in carries a selfie and GPS position. Review anything outside the site or without location.</p>
+    V(`<div class="eyebrow">${esc(currentEst()?.name || '')}</div><h1>${esc(t('attendance'))}</h1>
+    <p class="sub">Who is in, late or away. Check anyone who clocked in outside the site or without a location.</p>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px"><label class="lbl" for="attDate">Date</label><input id="attDate" type="date" value="${esc(date)}" class="btn" style="padding:7px 10px"></div>
     <div class="grid g4">
       <div class="panel stat"><div class="v">${c.in + c.out}<span style="font-size:24px;color:var(--muted)"> / ${c.total}</span></div><span class="lbl">Clocked in</span><div class="meter" style="margin-top:10px"><i style="width:${c.total ? ((c.in + c.out) / c.total) * 100 : 0}%"></i></div></div>
@@ -1298,7 +1284,7 @@ Object.assign(views, {
 // Employee section pages reuse the self-service tabs, without the tab strip, under their own heading.
 function empStrip(title, sub) {
   const tabs = document.querySelector('#view .tabs'); if (tabs) tabs.remove();
-  const h1 = document.querySelector('#view h1'); if (h1) h1.innerHTML = `${esc(title.split(' ')[0])} <em>${esc(title.split(' ').slice(1).join(' ') || '')}</em>`;
+  const h1 = document.querySelector('#view h1'); if (h1) h1.textContent = title;
   const eb = document.querySelector('#view .eyebrow'); if (eb) eb.insertAdjacentHTML('afterend', '');
   if (h1 && !document.querySelector('#view .sub')) h1.insertAdjacentHTML('afterend', `<p class="sub">${esc(sub)}</p>`);
   translateTree($('#view'), L);
@@ -1393,15 +1379,15 @@ async function employeeDirectory() {
   const depts = [...new Set(list.map((e) => e.department).filter(Boolean))].sort();
   const saved = (() => { try { return JSON.parse(localStorage.getItem('wasl_empfilter') || '{}'); } catch { return {}; } })();
   V(`<div class="eyebrow">${esc(currentEst()?.name || '')}</div><h1>${t('emp')}</h1>
-  <p class="sub">${list.length} people. Search by name, employee number, job, team, nationality or email, then open anyone for their full profile.</p>
+  <p class="sub">${list.length} ${seesPay() ? 'people' : 'people who report to you'}. Click anyone to open their profile.</p>
   <div class="toolbar">
-    <div class="search">${icon('M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', 18)}<label class="sr" for="empQ">Search employees</label><input id="empQ" type="search" placeholder="Search employees…  ( / )" value="${esc(saved.q || '')}" autocomplete="off"></div>
+    <div class="search">${icon('M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', 18)}<label class="sr" for="empQ">Search employees</label><input id="empQ" type="search" placeholder="Find someone" value="${esc(saved.q || '')}" autocomplete="off"></div>
     <label class="sr" for="empDept">Team</label><select id="empDept" class="btn"><option value="">All teams</option>${depts.map((d) => `<option ${saved.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
     <label class="sr" for="empStatus">Status</label><select id="empStatus" class="btn"><option value="">Any status</option>${['active', 'onboarding', 'notice', 'exited'].map((s) => `<option value="${s}" ${saved.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}</select>
     <span id="empCount" class="lbl" style="margin-inline-start:auto"></span>
     ${has('hr_admin') ? `<button class="btn pri" id="newEmpBtn">${icon('M12 5v14M5 12h14', 16)}<span>New employee</span></button>` : ''}
   </div>
-  <div class="panel tw" style="padding-top:8px"><table class="clickable"><thead><tr><th>Employee</th><th>Role</th><th>Team</th><th>Nationality</th><th>Joined</th><th>Status</th><th>Face ID</th><th>IBAN</th><th class="r">Basic (AED)</th></tr></thead><tbody id="empRows"></tbody></table><div class="pager" id="empPager"></div></div>`);
+  <div class="panel tw" style="padding-top:8px"><table class="clickable"><thead><tr><th>Employee</th><th>Role</th><th>Team</th><th>Nationality</th><th>Joined</th><th>Status</th>${face ? '<th>Face ID</th>' : ''}${seesPay() ? '<th>IBAN</th><th class="r">Basic (AED)</th>' : ''}</tr></thead><tbody id="empRows"></tbody></table><div class="pager" id="empPager"></div></div>`);
   $('#newEmpBtn')?.addEventListener('click', () => newEmployeeSheet());
   const draw = () => {
     const q = $('#empQ').value.trim().toLowerCase(), dept = $('#empDept').value, st = $('#empStatus').value;
@@ -1414,25 +1400,25 @@ async function employeeDirectory() {
     $('#empPager').querySelectorAll('[data-dp]').forEach((b) => (b.onclick = () => { dirPage = Number(b.dataset.dp); draw(); }));
     $('#empRows').innerHTML = pageRows.map((e) => `<tr data-open="${e._id}" tabindex="0"><td><div style="display:flex;gap:10px;align-items:center"><span class="av">${esc(ini(e.fullName))}</span><div><b style="font-weight:500">${esc(L === 'ar' && e.fullNameAr ? e.fullNameAr : e.fullName)}</b><div class="mono" style="font-size:11px;color:var(--muted)">${esc(e.employeeNo)}</div></div></div></td>
       <td>${esc(e.jobTitle || '')}</td><td>${deptTag(e.department)}</td><td>${e.isUaeNational ? pill('p-g', 'UAE National') : esc(e.nationality || '')}</td><td class="mono">${fmtDate(e.joinDate)}</td>
-      <td>${pill(e.status === 'active' ? 'p-ok' : e.status === 'exited' ? 'p-bad' : 'p-warn', e.status)}</td><td>${facePill(e)}</td>
-      <td>${e.ibanValid ? `<span class="mono">${esc(e.bank?.ibanMasked || '')}</span>` : pill('p-bad', 'Invalid')}</td><td class="r num">${AED(e.compensation?.basicFils || 0)}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">No one matches. Try a different search.</td></tr>';
+      <td>${pill(e.status === 'active' ? 'p-ok' : e.status === 'exited' ? 'p-bad' : 'p-warn', e.status)}</td>${face ? `<td>${facePill(e)}</td>` : ''}
+      ${seesPay() ? `<td>${e.ibanValid ? `<span class="mono">${esc(e.bank?.ibanMasked || '')}</span>` : pill('p-bad', 'Invalid')}</td><td class="r num">${AED(e.compensation?.basicFils || 0)}</td>` : ''}</tr>`).join('') || '<tr><td colspan="9" class="empty">No one matches. Try a different search.</td></tr>';
     translateTree($('#empRows'), L);
-    document.querySelectorAll('[data-open]').forEach((tr) => { tr.onclick = () => openEmployee(tr.dataset.open); tr.onkeydown = (ev) => { if (ev.key === 'Enter') openEmployee(tr.dataset.open); }; });
+    document.querySelectorAll('#empRows [data-open]').forEach((tr) => { tr.onclick = () => openEmployee(tr.dataset.open); tr.onkeydown = (ev) => { if (ev.key === 'Enter') openEmployee(tr.dataset.open); }; });
   };
   let dirPage = 1;
   ['#empQ', '#empDept', '#empStatus'].forEach((s) => $(s).addEventListener('input', () => { dirPage = 1; draw(); }));
   draw();
-  if (!window.__slashBound) { window.__slashBound = true; document.addEventListener('keydown', (ev) => { if (ev.key === '/' && cur === 'emp' && !/input|textarea|select/i.test(document.activeElement?.tagName)) { const i = $('#empQ'); if (i) { ev.preventDefault(); i.focus(); } } }); }
+
 }
 
 async function employeeProfile(id) {
-  const tab = (() => { try { return localStorage.getItem('wasl_emptab') || 'overview'; } catch { return 'overview'; } })();
+  let tab = (() => { try { return localStorage.getItem('wasl_emptab') || 'overview'; } catch { return 'overview'; } })();
   const month = (() => { try { return localStorage.getItem('wasl_empmonth') || new Date().toISOString().slice(0, 7); } catch { return new Date().toISOString().slice(0, 7); } })();
   let d;
   try { d = await api(`/employees/${id}/full?month=${month}`); } catch (e) { EMP_OPEN = ''; throw e; }
   const e = d.employee, admin = has('hr_admin');
   const c = e.compensation || {}, total = (c.basicFils || 0) + (c.housingFils || 0) + (c.transportFils || 0) + (c.allowances || []).reduce((a, x) => a + x.amountFils, 0);
-  const tabs = [['overview', 'Overview'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['payslips', 'Payslips'], ['documents', 'Documents'], ['requests', 'Requests'], ['tag', 'ID tag'], ['activity', 'Activity']];
+  const tabs = [['overview', 'Overview'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['payslips', 'Payslips'], ['documents', 'Documents'], ['requests', 'Requests'], ['tag', 'ID card'], ['activity', 'Activity']].filter(([k]) => !d.payHidden || !['payslips', 'tag', 'activity'].includes(k)); if (!tabs.some(([k]) => k === tab)) tab = 'overview';
   V(`<button class="btn sm" id="back">${icon('M15 6l-6 6 6 6', 16)} All employees</button>
   <div class="profile-head panel">
     <div class="ph-av">${esc(ini(e.fullName))}</div>
@@ -1441,8 +1427,8 @@ async function employeeProfile(id) {
       <div class="ph-meta">${pill(e.status === 'active' ? 'p-ok' : e.status === 'exited' ? 'p-bad' : 'p-warn', e.status)}<span>${esc(e.jobTitle || '')}</span><span>${esc(e.department || '')}</span><span class="mono">${esc(e.employeeNo)}</span>${e.isUaeNational ? pill('p-g', 'UAE National') : `<span>${esc(e.nationality || '')}</span>`}</div></div>
     <div class="ph-actions">${admin ? `<button class="btn pri" id="pEdit">${icon('M4 20h4L19 9l-4-4L4 16zM14 6l4 4', 16)} Edit details</button><button class="btn" id="pDoc">Upload document</button><button class="btn" id="pLetter">Issue letter</button><button class="btn" id="pLeave">Add leave</button>` : ''}</div>
   </div>
-  <div class="grid g4" style="margin-top:16px">
-    <div class="panel stat"><span class="lbl">Monthly package · AED</span><div class="v num">${AED0(total)}</div><div class="d">Basic ${AED0(c.basicFils || 0)}</div></div>
+  <div class="grid ${d.payHidden ? 'g3' : 'g4'}" style="margin-top:16px">
+    ${d.payHidden ? '' : `<div class="panel stat"><span class="lbl">Monthly package · AED</span><div class="v num">${AED0(total)}</div><div class="d">Basic ${AED0(c.basicFils || 0)}</div></div>`}
     <div class="panel stat"><span class="lbl">Annual leave left</span><div class="v">${d.balances.annual?.remaining ?? '—'}</div><div class="d">of ${d.balances.annual?.entitlement ?? '—'} days</div></div>
     <div class="panel stat"><span class="lbl">Present in ${esc(new Date(month + '-01').toLocaleDateString('en-GB', { month: 'long' }))}</span><div class="v">${d.attendance.summary.daysPresent}</div><div class="d">${d.attendance.summary.lateDays} late · ${d.attendance.summary.hoursWorked} h</div></div>
     <div class="panel stat"><span class="lbl">Documents</span><div class="v ${d.documents.some((x) => x.daysLeft <= 30) ? 'warn' : ''}">${d.documents.length}</div><div class="d">${d.documents.filter((x) => x.daysLeft <= 30).length} expiring within 30 days</div></div>
@@ -1458,23 +1444,23 @@ async function employeeProfile(id) {
     put(`<div class="grid g3">
       <div class="panel"><h2>Personal</h2>${kv([['Full name', val(e.fullName)], ['Arabic name', val(e.fullNameAr)], ['Nationality', val(e.nationality)], ['Gender', val({ M: 'Male', F: 'Female' }[e.gender])], ['Date of birth', val(fmtDate(e.dateOfBirth))], ['Email', val(e.email)], ['Phone', val(e.phone)], ['Emirates ID', e.emiratesIdLast4 ? `<span class="mono">•••• ${esc(e.emiratesIdLast4)}</span>` : '—']])}</div>
       <div class="panel"><h2>Job</h2>${kv([['Job title', val(e.jobTitle)], ['Team', val(e.department)], ['Establishment', val(d.establishment?.name)], ['Contract', val(e.contractType)], ['Joined', val(fmtDate(e.joinDate))], ['Probation ends', val(fmtDate(e.probationEndDate))], ['MOHRE skill level', val(e.mohreSkillLevel)], ['Labour card', e.labourCardLast4 ? `<span class="mono">•••• ${esc(e.labourCardLast4)}</span>` : '—']])}</div>
-      <div class="panel"><h2>Pay &amp; bank</h2>${kv([['Basic', `<span class="num">AED ${AED(c.basicFils || 0)}</span>`], ['Housing', `<span class="num">AED ${AED(c.housingFils || 0)}</span>`], ['Transport', `<span class="num">AED ${AED(c.transportFils || 0)}</span>`], ['Total', `<b class="num">AED ${AED(total)}</b>`], ['Bank', val(e.bank?.bankName)], ['IBAN', e.bank?.ibanMasked ? `<span class="mono">${esc(e.bank.ibanMasked)}</span>` : '—'], ['Paid via WPS', e.paidViaWps ? 'Yes' : 'No'], ['Pension (GPSSA)', e.pensionRegistered ? 'Registered' : 'Not registered']])}
-        ${(e.compensationHistory || []).length ? `<details style="margin-top:10px"><summary class="lbl" style="cursor:pointer">Salary history (${e.compensationHistory.length})</summary><div class="list">${e.compensationHistory.slice().reverse().map((h) => `<div class="row"><div class="grow num">AED ${AED((h.basicFils || 0) + (h.housingFils || 0) + (h.transportFils || 0))}</div><span class="lbl">from ${fmtDate(h.effectiveFrom)}</span></div>`).join('')}</div></details>` : ''}</div>
+${d.payHidden ? '' : `      <div class="panel"><h2>Pay &amp; bank</h2>${kv([['Basic', `<span class="num">AED ${AED(c.basicFils || 0)}</span>`], ['Housing', `<span class="num">AED ${AED(c.housingFils || 0)}</span>`], ['Transport', `<span class="num">AED ${AED(c.transportFils || 0)}</span>`], ['Total', `<b class="num">AED ${AED(total)}</b>`], ['Bank', val(e.bank?.bankName)], ['IBAN', e.bank?.ibanMasked ? `<span class="mono">${esc(e.bank.ibanMasked)}</span>` : '—'], ['Paid via WPS', e.paidViaWps ? 'Yes' : 'No'], ['Pension (GPSSA)', e.pensionRegistered ? 'Registered' : 'Not registered']])}
+        ${(e.compensationHistory || []).length ? `<details style="margin-top:10px"><summary class="lbl" style="cursor:pointer">Salary history (${e.compensationHistory.length})</summary><div class="list">${e.compensationHistory.slice().reverse().map((h) => `<div class="row"><div class="grow num">AED ${AED((h.basicFils || 0) + (h.housingFils || 0) + (h.transportFils || 0))}</div><span class="lbl">from ${fmtDate(h.effectiveFrom)}</span></div>`).join('')}</div></details>` : ''}</div>`}
     </div>
     <div class="grid g2" style="margin-top:16px">
       <div class="panel"><h2>Emergency contacts</h2>${(e.emergencyContacts || []).length ? `<div class="list">${e.emergencyContacts.map((x) => `<div class="row"><div class="grow">${esc(x.name)}<div style="font-size:12px;color:var(--muted)">${esc(x.relation || '')}</div></div><span class="mono">${esc(x.phone || '')}</span></div>`).join('')}</div>` : '<div class="empty">None added yet.</div>'}</div>
-      <div class="panel"><h2>Employee login</h2>${d.login ? `${kv([['Sign-in email', esc(d.login.email)], ['Password', d.login.passwordSet === false ? pill('p-warn', 'Not set yet') : pill('p-ok', 'Set')], ['Status', d.login.active ? pill('p-ok', 'Active') : pill('p-bad', 'Disabled')], ['Last sign-in', val(d.login.lastLoginAt ? new Date(d.login.lastLoginAt).toLocaleString('en-GB') : 'Never')], ['Two-step sign-in', d.login.mfaEnabled ? 'On' : 'Off']])}
+      ${d.payHidden ? '' : `<div class="panel"><h2>Employee login</h2>${d.login ? `${kv([['Sign-in email', esc(d.login.email)], ['Password', d.login.passwordSet === false ? pill('p-warn', 'Not set yet') : pill('p-ok', 'Set')], ['Status', d.login.active ? pill('p-ok', 'Active') : pill('p-bad', 'Disabled')], ['Last sign-in', val(d.login.lastLoginAt ? new Date(d.login.lastLoginAt).toLocaleString('en-GB') : 'Never')], ['Two-step sign-in', d.login.mfaEnabled ? 'On' : 'Off']])}
         ${admin ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn sm" data-login="code">Create reset code</button><button class="btn sm" data-login="reset">Reset password</button><button class="btn sm" data-login="${d.login.active ? 'disable' : 'enable'}">${d.login.active ? 'Disable login' : 'Enable login'}</button></div>` : ''}`
         : `<p style="margin:0 0 12px;color:var(--muted)">No login yet. Create one so ${esc(e.fullName.split(' ')[0])} can clock in, apply for leave and see payslips.</p>${admin ? `<button class="btn pri sm" data-login="create">Create employee login</button>` : ''}`}
         <div id="faceOut" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"></div>
-        <div id="loginOut"></div></div>
+        <div id="loginOut"></div></div>`}
     </div>`);
     // Face ID status for this employee (they enroll on their own phone; HR can reset)
     if (admin) api('/attendance/face').then((fd) => {
       const p = (fd.profiles || []).find((x) => String(x.employeeId?._id || x.employeeId) === String(e._id));
       const out = body.querySelector('#faceOut'); if (!out) return;
       out.innerHTML = `${kv([['Face ID', p ? pill('p-ok', 'Enrolled') : pill('p-warn', 'Pending')], ...(p ? [['Enrolled on', fmtDate(p.enrolledAt)], ['Last used', p.lastVerifiedAt ? new Date(p.lastVerifiedAt).toLocaleString('en-GB') : '—']] : [])])}
-        <p style="margin:8px 0 0;color:var(--muted);font-size:13px">${p ? 'Reset if their face scan stops matching (they rescan from their own login).' : `${esc(e.fullName.split(' ')[0])} sets this up after signing in: My profile → Face ID, or the prompt on their home screen.`}</p>
+        <p style="margin:8px 0 0;color:var(--muted);font-size:13px">${p ? 'Reset if their face scan stops matching (they rescan from their own login).' : `${esc(e.fullName.split(' ')[0])} sets this up after signing in: the card on their Home page.`}</p>
         ${p ? '<button class="btn sm" id="faceReset" style="margin-top:8px">Reset Face ID</button>' : ''}`;
       const rb = out.querySelector('#faceReset'); if (rb) rb.onclick = async () => { await api(`/attendance/face/${e._id}`, { method: 'DELETE' }); toast('Face ID reset. They will rescan from their login.'); views.emp().catch(fail); };
     }).catch(() => {});
@@ -1495,7 +1481,7 @@ async function employeeProfile(id) {
     put(`<div class="panel tw"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Clock-ins</h2>
       <div class="seg" role="group" aria-label="Month">${months.map((m) => `<button data-m="${m}" class="${m === month ? 'on' : ''}">${new Date(m + '-01').toLocaleDateString('en-GB', { month: 'short' })}</button>`).join('')}</div></div>
       <table style="margin-top:8px"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Location</th><th>Flags</th><th></th></tr></thead><tbody>
-      ${d.attendance.records.map((a) => `<tr><td class="mono">${esc(a.date)}${a.seq ? ` <span class="lbl">#${a.seq + 1}</span>` : ''}</td><td class="num">${fmtTime(a.clockIn?.at)}</td><td class="num">${fmtTime(a.clockOut?.at)}</td><td class="num">${hmFromMin(a.minutesWorked)}</td>
+      ${d.attendance.records.map((a) => `<tr><td>${esc(fmtDate(a.date))}${a.seq ? ` <span class="lbl">#${a.seq + 1}</span>` : ''}</td><td class="num">${fmtTime(a.clockIn?.at)}</td><td class="num">${fmtTime(a.clockOut?.at)}</td><td class="num">${hmFromMin(a.minutesWorked)}</td>
         <td style="font-size:13px">${locCell(a)}</td>
         <td>${flagPills(a.flags) || '<span style="color:var(--muted)">On time</span>'}</td><td>${a.hasPhoto ? `<button class="btn sm" data-ph="${a._id}">Photo</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No clock-ins this month.</td></tr>'}
       </tbody></table></div><div id="phView"></div>`);
@@ -1508,15 +1494,16 @@ async function employeeProfile(id) {
       <div class="panel stat"><span class="lbl">Full-pay sick days left</span><div class="v">${b2.sick?.fullPayLeft ?? '—'}</div><div class="d">${b2.sick?.taken ?? 0} taken this year</div></div>
       <div class="panel stat"><span class="lbl">Requests</span><div class="v">${d.leaves.length}</div><div class="d">${d.leaves.filter((l) => l.status === 'pending').length} waiting for a decision</div></div></div>
     <div class="panel" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Leave history</h2>${admin ? '<button class="btn sm" id="pLeave2">Add leave</button>' : ''}</div>
-      <div class="list" style="margin-top:6px">${d.leaves.map((l) => `<div class="row"><div class="grow">${esc(l.type)} · <span class="mono">${fmtDate(l.startDate)} → ${fmtDate(l.endDate)}</span> (${l.days}d)${l.unpaidDays ? `<div style="font-size:12px;color:var(--warn)">${l.unpaidDays} unpaid day(s)</div>` : ''}${l.reason ? `<div style="font-size:12px;color:var(--muted)">${esc(l.reason)}</div>` : ''}</div>
+      <div class="list" style="margin-top:6px">${d.leaves.map((l) => `<div class="row"><div class="grow">${esc(l.type)} · <span class="mono">${fmtRange(l.startDate, l.endDate)}</span> (${l.days}d)${l.unpaidDays ? `<div style="font-size:12px;color:var(--warn)">${l.unpaidDays} unpaid day(s)</div>` : ''}${l.reason ? `<div style="font-size:12px;color:var(--muted)">${esc(l.reason)}</div>` : ''}</div>
         ${l.status === 'pending' && has('hr_admin', 'manager') ? `<button class="btn sm" data-dec="rejected" data-l="${l._id}">Reject</button><button class="btn sm pri" data-dec="approved" data-l="${l._id}">Approve</button>` : statusPill(l.status)}</div>`).join('') || '<div class="empty">No leave yet.</div>'}</div></div>`);
     body.querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => { try { await api(`/leave/${b.dataset.l}/decision`, { method: 'POST', body: { decision: b.dataset.dec } }); toast(`Leave ${b.dataset.dec}`); reload(); } catch (err) { fail(err); } }));
     const l2 = $('#pLeave2'); if (l2) l2.onclick = () => addLeave(id, e, reload);
   } else if (tab === 'payslips') {
     put(`<div class="panel tw"><h2>Payslips</h2><table><thead><tr><th>Period</th><th>Type</th><th>Status</th><th class="r">Gross</th><th class="r">Net</th><th></th></tr></thead><tbody>
-      ${d.payslips.map((p) => `<tr><td class="mono">${esc(p.period)}</td><td>${esc(p.type)}</td><td>${statusPill(p.status)}</td><td class="r num">${AED(p.grossFils)}</td><td class="r num"><b>${AED(p.netFils)}</b></td><td><button class="btn sm" data-ps="${p.runId}">View</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">No payroll lines yet.</td></tr>'}
+      ${d.payslips.map((p) => `<tr><td>${fmtMonth(p.period)}</td><td>${esc(p.type)}</td><td>${statusPill(p.status)}</td><td class="r num">${AED(p.grossFils)}</td><td class="r num"><b>${AED(p.netFils)}</b></td><td><button class="btn sm" data-ps="${p.runId}">View</button>${p.type === 'regular' ? ` <button class="btn sm" data-why="${p.runId}">Explain</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No payroll lines yet.</td></tr>'}
       </tbody></table><p class="note">HR sees every run, including drafts. The employee only sees approved payslips.</p></div>`);
     body.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/payroll/runs/${b.dataset.ps}/payslips/${id}`)));
+    body.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why, id)));
   } else if (tab === 'documents') {
     put(`<div class="panel tw"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Documents</h2>${admin ? '<button class="btn sm pri" id="pDoc2">Upload document</button>' : ''}</div>
       <table style="margin-top:8px"><thead><tr><th>Document</th><th>Number</th><th>Issued</th><th>Expiry</th><th>Status</th><th></th></tr></thead><tbody>
@@ -1528,14 +1515,14 @@ async function employeeProfile(id) {
   } else if (tab === 'requests') {
     put(`<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Requests</h2>${admin ? '<button class="btn sm" id="pLetter2">Issue letter</button>' : ''}</div>
       <div class="list" style="margin-top:6px">${d.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}${x.details ? ` · ${esc(x.details)}` : ''}</div></div>${statusPill(x.status)}</div>`).join('') || '<div class="empty">No requests yet.</div>'}</div>
-      ${d.requests.some((x) => ['open', 'in_progress'].includes(x.status)) ? '<button class="btn sm" id="goReq" style="margin-top:12px">Open in the request centre</button>' : ''}</div>`);
+      ${d.requests.some((x) => ['open', 'in_progress'].includes(x.status)) ? '<button class="btn sm" id="goReq" style="margin-top:12px">Open in Letters & requests</button>' : ''}</div>`);
     const g = $('#goReq'); if (g) g.onclick = () => go('requests');
     const l3 = $('#pLetter2'); if (l3) l3.onclick = () => issueLetter(id);
   } else if (tab === 'tag') {
     const { default: qrcode } = await import('./vendor/qrcode.mjs');
     const q = qrcode(0, 'M'); q.addData(d.tagToken); q.make();
     put(`<div class="idcard">
-      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(d.establishment?.name || '')}</b><small>EMPLOYEE TAG · بطاقة الموظف</small></div></div>
+      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(d.establishment?.name || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
       <div class="idcard-body"><div class="idcard-av">${esc(ini(e.fullName))}</div><div style="min-width:0"><div class="idcard-name">${esc(e.fullName)}</div>${e.fullNameAr ? `<div dir="rtl" style="color:var(--soft);text-align:start">${esc(e.fullNameAr)}</div>` : ''}<div style="color:var(--muted);font-size:14px;margin-top:4px">${esc(e.jobTitle || '')} · ${esc(e.department || '')}</div></div></div>
       <div class="idcard-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: 'Employee tag QR code' })}</div>
       <div class="idcard-foot"><div><span class="lbl">Employee no.</span><b class="num">${esc(e.employeeNo)}</b></div><div><span class="lbl">Joined</span><b class="num">${fmtDate(e.joinDate)}</b></div><div><span class="lbl">Nationality</span><b>${esc(e.nationality || '')}</b></div></div>
@@ -1699,12 +1686,12 @@ async function awayView(self) {
   const g = awayGrid(d, { page, mine: self ? me.employeeId : null, onPage: (p) => { ls.set('wasl_awaypage', String(p)); awayView(self).catch(fail); },
     onBar: (row, l, el) => {
       const pop = $('#awayPop');
-      pop.innerHTML = `<div class="panel pop"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><b>${esc(row.employee.fullName)}</b><div style="font-size:13px;color:var(--muted)">${esc(l.type === 'away' ? 'Away' : `${l.type} leave`)} · ${fmtDate(l.start)} → ${fmtDate(l.end)}${l.days ? ` · ${l.days} day(s)` : ''}</div>${l.reason ? `<div style="font-size:13px;margin-top:4px">${esc(l.reason)}</div>` : ''}</div>${statusPill(l.status)}</div>
+      pop.innerHTML = `<div class="panel pop"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><b>${esc(row.employee.fullName)}</b><div style="font-size:13px;color:var(--muted)">${esc(l.type === 'away' ? 'Away' : `${l.type} leave`)} · ${fmtRange(l.start, l.end)}${l.days ? ` · ${l.days} day(s)` : ''}</div>${l.reason ? `<div style="font-size:13px;margin-top:4px">${esc(l.reason)}</div>` : ''}</div>${statusPill(l.status)}</div>
         ${!self && l.status === 'pending' && has('hr_admin', 'manager') ? `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm" data-dec="rejected">Reject</button><button class="btn sm pri" data-dec="approved">Approve</button></div>` : ''}</div>`;
       pop.querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => { try { await api(`/leave/${l._id}/decision`, { method: 'POST', body: { decision: b.dataset.dec } }); toast(`Leave ${b.dataset.dec}`); awayView(self).catch(fail); } catch (err) { fail(err); } }));
       translateTree(pop, L);
     } });
-  V(`<div class="eyebrow">${self ? 'Your team' : esc(currentEst()?.name || '')}</div><h1>Who's <em>away</em></h1>
+  V(`<div class="eyebrow">${self ? 'Your team' : esc(currentEst()?.name || '')}</div><h1>${esc(t('away'))}</h1>
   <p class="sub">${d.awayCount} ${d.awayCount === 1 ? 'person' : 'people'} away in ${esc(monthLabel(d.month))}${d.holidays.length ? ` · ${d.holidays.length} public holiday${d.holidays.length > 1 ? 's' : ''}` : ''}.${self ? ' You see dates only, not the type of leave.' : ' Click a bar for details; pending requests can be approved here.'}</p>
   <div class="toolbar"><div class="monthnav"><button class="iconbtn" id="mPrev" aria-label="Previous month">${icon('M15 6l-6 6 6 6', 16)}</button><b>${esc(monthLabel(d.month))}</b><button class="iconbtn" id="mNext" aria-label="Next month">${icon('M9 6l6 6-6 6', 16)}</button><button class="btn sm" id="mToday">Today</button></div>
     ${self ? '' : `<label class="sr" for="awDept">Team</label><select id="awDept" class="btn"><option value="">All teams</option>${depts.map((x) => `<option ${x === dept ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`}
@@ -1725,7 +1712,7 @@ async function atsView() {
   const showRejected = ls.get('wasl_atsrej', '0') === '1';
   const stages = ['applied', 'screening', 'interviewed', 'offer', 'hired', ...(showRejected ? ['rejected'] : [])];
   const can = has('hr_admin', 'manager');
-  V(`<div class="eyebrow">Recruitment</div><h1>Applicant <em>tracker</em></h1>
+  V(`<h1>${esc(t('ats'))}</h1>
   <p class="sub">${list.filter((a) => !['hired', 'rejected'].includes(a.stage)).length} people in the pipeline. ${can ? 'Drag a card to move it to the next stage, or use the menu on the card.' : ''}</p>
   <div class="toolbar"><div class="search">${icon('M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', 18)}<label class="sr" for="atsQ">Search applicants</label><input id="atsQ" type="search" placeholder="Search applicants…"></div>
     <label class="chkline" style="min-height:auto"><input type="checkbox" id="atsRej" ${showRejected ? 'checked' : ''}> Show not progressing</label>
@@ -1776,8 +1763,8 @@ async function reflectView() {
   const days = Number(ls.get('wasl_pulsedays', '30'));
   const s = await api(`/pulse/summary?days=${days}`);
   const bar = (v) => `<div class="hbar"><i style="width:${v ? (v / 5) * 100 : 0}%"></i></div>`;
-  V(`<div class="eyebrow">Wellness check-in</div><h1>How the team is <em>feeling</em></h1>
-  <p class="sub">Anonymous weekly check-ins from the employee app. HR only sees averages; teams with fewer than 3 answers are hidden.</p>
+  V(`<h1>${esc(t('reflect'))}</h1>
+  <p class="sub">From the private weekly check in the employee app. You only see averages, and teams with fewer than 3 answers stay hidden.</p>
   <div class="toolbar"><div class="seg" role="group" aria-label="Period">${[30, 60, 90].map((x) => `<button data-d="${x}" class="${x === days ? 'on' : ''}">${x} days</button>`).join('')}</div></div>
   <div class="grid g4">
     <div class="panel stat"><span class="lbl">Average mood</span><div class="v">${s.mood ?? '—'}<span style="font-size:20px;color:inherit;opacity:.7"> / 5</span></div><div class="d">${s.responses} check-ins</div></div>
@@ -1786,8 +1773,8 @@ async function reflectView() {
     <div class="panel stat"><span class="lbl">Workload</span><div class="v ${s.workload >= 4 ? 'warn' : ''}">${s.workload ?? '—'}</div><div class="d">5 = overloaded</div></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
-    <div class="panel"><h2>Wellness by team</h2><div class="wtable">${s.byDept.map((d2) => `<div class="wrow"><div><b>${esc(d2.department)}</b><small>${d2.responses} answers</small></div>${d2.hidden ? '<span class="lbl">Too few answers to show</span>' : `<div class="wbars"><div><span class="lbl">Mood</span>${bar(d2.mood)}<b class="num">${d2.mood}</b></div><div><span class="lbl">Energy</span>${bar(d2.energy)}<b class="num">${d2.energy ?? '—'}</b></div><div class="wl"><span class="lbl">Workload</span>${bar(d2.workload)}<b class="num">${d2.workload ?? '—'}</b></div></div>`}</div>`).join('') || '<div class="empty">No check-ins yet.</div>'}</div></div>
-    <div class="panel"><h2>Mood trend</h2><div class="wtrend">${s.weeks.map((w) => `<div class="wcol" title="${esc(`${w.from} → ${w.to}: ${w.mood ?? 'no data'} (${w.responses})`)}"><span class="num">${w.mood ?? '—'}</span><i style="height:${w.mood ? (w.mood / 5) * 100 : 4}%"></i><small>${esc(fmtDate(w.from).slice(5))}</small></div>`).join('')}</div>
+    <div class="panel"><h2>By team</h2><div class="wtable">${s.byDept.map((d2) => `<div class="wrow"><div><b>${esc(d2.department)}</b><small>${d2.responses} answers</small></div>${d2.hidden ? '<span class="lbl">Too few answers to show</span>' : `<div class="wbars"><div><span class="lbl">Mood</span>${bar(d2.mood)}<b class="num">${d2.mood}</b></div><div><span class="lbl">Energy</span>${bar(d2.energy)}<b class="num">${d2.energy ?? '—'}</b></div><div class="wl"><span class="lbl">Workload</span>${bar(d2.workload)}<b class="num">${d2.workload ?? '—'}</b></div></div>`}</div>`).join('') || '<div class="empty">No check-ins yet.</div>'}</div></div>
+    <div class="panel"><h2>Mood trend</h2><div class="wtrend">${s.weeks.map((w) => `<div class="wcol" title="${esc(`${w.from} → ${w.to}: ${w.mood ?? 'no data'} (${w.responses})`)}"><span class="num">${w.mood ?? '—'}</span><i style="height:${w.mood ? (w.mood / 5) * 100 : 4}%"></i><small>${esc(fmtDate(w.from).replace(/ \d{4}$/, ''))}</small></div>`).join('')}</div>
       <h2 style="margin-top:22px">Recent comments</h2><div class="list">${s.comments.map((c) => `<div class="row"><div class="grow">“${esc(c.comment)}”</div><span class="lbl">${esc(c.date)}</span></div>`).join('') || '<div class="empty">No comments.</div>'}</div></div>
   </div>`);
   document.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { ls.set('wasl_pulsedays', b.dataset.d); reflectView().catch(fail); }));
@@ -1798,7 +1785,7 @@ async function ereflectView() {
   const ws = await api('/me/workspace');
   const done = ws.pulseToday;
   const scale = (key, label, lo, hi, cur2) => `<fieldset class="scale"><legend>${esc(label)}</legend><div class="scale-row">${[1, 2, 3, 4, 5].map((n) => `<label class="sc ${cur2 === n ? 'on' : ''}"><input type="radio" name="${key}" value="${n}" ${cur2 === n ? 'checked' : ''}><span class="sc-dot">${n}</span></label>`).join('')}</div><div class="scale-ends"><span>${esc(lo)}</span><span>${esc(hi)}</span></div></fieldset>`;
-  V(`<div class="eyebrow">Weekly check-in · anonymous</div><h1>How are you <em>doing?</em></h1>
+  V(`<div class="eyebrow">How are you doing this week?</div><h1>${esc(t('ereflect'))}</h1>
   <p class="sub">Takes 20 seconds. HR only sees team averages, never your individual answers.</p>
   <form class="panel checkin" id="pulseForm">
     ${scale('mood', 'How do you feel at work this week?', 'Not good', 'Great', done?.mood)}
@@ -1841,42 +1828,31 @@ function wireWorkspace(self, reload) {
   const f = $('#taskForm'); if (f) f.onsubmit = async (ev) => { ev.preventDefault(); const v = $('#taskIn').value.trim(); if (!v) return; try { await api(base, { method: 'POST', body: { title: v } }); toast('Task added'); reload(); } catch (err) { fail(err); } };
 }
 
-// Hook the widgets into the existing HR dashboard and employee home without changing them
-const baseDash = views.dash, baseEhome = views.ehome;
-views.dash = async () => {
-  await baseDash();
-  try {
-    const ws = await api('/workspace');
-    const box = document.createElement('div'); box.innerHTML = workspaceHtml(ws, false);
-    const anchor = document.querySelector('#view .grid.g3'); (anchor ? anchor.parentNode.insertBefore(box, anchor.nextSibling) : $('#view').appendChild(box));
-    const tiles = document.createElement('div'); tiles.className = 'qtiles';
-    tiles.innerHTML = [['leave', 'Leave requests', `${ws.counts.pendingLeave} waiting`, 'q1'], ['ats', 'Applicant tracker', `${ws.counts.openApplicants} in pipeline`, 'q2'], ['away', "Who's away", 'Team calendar', 'q3'], ['reflect', 'Wellness', 'Team check-ins', 'q4']]
-      .map(([m, tl, sub, cls]) => `<button class="qtile ${cls}" data-go="${m}"><span>${icon(ICONS[m], 22)}</span><b>${tl}</b><small>${sub}</small></button>`).join('');
-    const sub = document.querySelector('#view .sub'); sub.parentNode.insertBefore(tiles, sub.nextSibling);
-    translateTree($('#view'), L); animateView(box); animateView(tiles);
-    tiles.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
-    wireWorkspace(false, () => views.dash().catch(fail));
-  } catch { /* widgets are optional */ }
-};
+// Tasks, calendar and hours sit under the employee's clock card
+const baseEhome = views.ehome;
 views.ehome = async () => {
   await baseEhome();
   try {
     const ws = await api('/me/workspace');
     const box = document.createElement('div'); box.innerHTML = workspaceHtml(ws, true);
     const stats = document.querySelector('#view .grid.g4'); stats.parentNode.insertBefore(box, stats.nextSibling);
-    if (!ws.pulseToday) { const n = document.createElement('div'); n.className = 'panel nudge'; n.innerHTML = `<div><b>Weekly check-in</b><div style="font-size:13px;color:var(--muted)">How are you doing this week? It's anonymous and takes 20 seconds.</div></div><button class="btn pri sm" data-go="ereflect">Check in</button>`; box.prepend(n); n.querySelector('[data-go]').onclick = () => go('ereflect'); }
+    if (!ws.pulseToday) { const n = document.createElement('div'); n.className = 'panel nudge'; n.innerHTML = `<div><b>How are you this week?</b><div style="font-size:13px;color:var(--muted)">Private. It takes 20 seconds.</div></div><button class="btn sm" data-go="ereflect">Answer</button>`; box.prepend(n); n.querySelector('[data-go]').onclick = () => go('ereflect'); }
     translateTree(box, L); animateView(box);
     wireWorkspace(true, () => views.ehome().catch(fail));
   } catch { /* widgets are optional */ }
 };
 Object.assign(views, { away: () => awayView(false), eaway: () => awayView(true), ats: atsView, reflect: reflectView, ereflect: ereflectView });
 
-const SH = { toast, mods: () => mods(), get cur() { return cur; }, lang: () => L, esc, icon, ICONS, t, ini, me: () => me, api, has, go, sheetForm, isStaff: () => isStaffUser(), estName: () => currentEst()?.name, signOut, toggleLang: () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); }, rerender: () => shell() };
+const askWasl = (q) => { if (isStaffUser()) agent(q); else { pendingQuestion = q; if (cur === 'eask') views.eask(); else go('eask'); } };
+window.waslUpload = () => { const f = document.querySelector('#view #upForm')?.closest('details'); if (!f) return false; f.open = true; f.scrollIntoView({ block: 'center' }); };
+window.waslExplainLast = async () => { try { const l = (await api('/me/payslips')).find((x) => (x.type || 'regular') === 'regular'); if (l) explainSheet(l.runId); } catch (e) { fail(e); } };
+const SH = { ask: askWasl, openEmployee: (id) => openEmployee(id), translate: (el) => translateTree(el, L), toast, mods: () => mods(), get cur() { return cur; }, lang: () => L, esc, icon, ICONS, t, ini, me: () => me, api, has, go, sheetForm, isStaff: () => isStaffUser(), estName: () => currentEst()?.name, signOut, toggleLang: () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); }, rerender: () => shell() };
 const tenantId = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).tid; } catch { return ''; } };
 window.waslFace?.init({ api, toast, esc });
-installExt({ views, STAFF_MODS, EMP_MODS, ICONS, T, api, V, esc, AED, toast, fail, has, pill, sheetForm, icon, fileToBase64, openFile, kv, currentEst, ests: () => ESTS, tenantId, translate: (el) => translateTree(el, L) });
+const CTX = { views, ICONS, T, t, api, V, esc, AED, toast, fail, has, pill, sheetForm, icon, ini, fileToBase64, openFile, openPdf: openFile, kv, currentEst, go, lang: () => L, day: fmtDate, month: fmtMonth, range: fmtRange, ests: () => ESTS, tenantId, badges: () => loadBadges(SH), old: canon, takeQuestion: () => { const q = pendingQuestion; pendingQuestion = ''; return q; }, translate: (el) => translateTree(el, L) };
+installExt(CTX); installHub(CTX);
 
-window.addEventListener('hashchange', () => { const m = location.hash.slice(1); if (token && mods().includes(m) && m !== cur) { cur = m; shell(); } });
+window.addEventListener('hashchange', () => { const m = canon(location.hash.slice(1)); if (token && mods().includes(m) && m !== cur) { cur = m; shell(); } });
 
 // Phones: give every table cell a data-label from its column header so tables can reflow into readable cards.
 (() => {
@@ -1889,5 +1865,7 @@ window.addEventListener('hashchange', () => { const m = location.hash.slice(1); 
   }); };
   new MutationObserver(() => { if (!q) q = requestAnimationFrame(label); }).observe(document.getElementById('root'), { childList: true, subtree: true });
 })();
+// Anything drawn after the page itself (live figures, sheets, cards) is put into Arabic too
+new MutationObserver((list) => { if (L !== 'ar') return; for (const m of list) for (const n of m.addedNodes) { if (n.nodeType === 1) translateTree(n, L); else if (n.nodeType === 3 && m.target.nodeType === 1 && m.target.childNodes.length === 1) translateTree(m.target, L); } }).observe(document.body, { childList: true, subtree: true });
 startBackground();
 token ? shell() : loginView();

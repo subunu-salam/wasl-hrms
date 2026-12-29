@@ -3,6 +3,7 @@
 // approved, tenant-scoped), feature/AI governance settings, and the insights (forecast, attrition, NAFIS ROI).
 import { Router } from 'express';
 import { Employee, Establishment, LeaveRequest, Attendance, PayrollRun, ComplianceDocument, Pulse } from '../../models/index.js';
+import { teamIds } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { encryptField } from '../../lib/fieldcrypt.js';
 import { listRulePacks } from '../../lib/rules.js';
@@ -58,11 +59,10 @@ export const ENTITIES = {
     load: async (q, scope) => ComplianceDocument.find({ $or: [{ employeeId: { $in: scope.ids } }, ...(scope.all ? [{ ownerType: 'establishment' }] : [])], ...(q.to ? { expiryDate: { $lte: new Date(q.to) } } : {}) }).limit(20000).lean(),
   },
 };
-/** Row-level scope: managers only see their own department; HR/payroll see everyone. */
+/** Row-level scope: managers only see their own team (see lib/scope.js); HR/payroll see everyone. */
 async function scopeFor(user) {
-  const all = user.roles.some((x) => ['hr_admin', 'payroll_maker', 'payroll_checker', 'owner'].includes(x));
-  let employee = {};
-  if (!all) { const me = user.employeeId ? await Employee.findById(user.employeeId).select('department').lean() : null; employee = me?.department ? { department: me.department } : { _id: user.employeeId || null }; }
+  const team = await teamIds({ user }); const all = !team;
+  const employee = all ? {} : { _id: { $in: team } };
   const emps = await Employee.find(employee).select('fullName establishmentId').lean();
   return { all, employee, ids: emps.map((e) => e._id), idSet: new Set(emps.map((e) => String(e._id))), emp: Object.fromEntries(emps.map((e) => [String(e._id), e.fullName])) };
 }
@@ -234,7 +234,7 @@ r.get('/insights/nafis-roi', requireRole('hr_admin', 'payroll_maker'), ah(async 
   const { establishmentId, gross, months } = z.object({ establishmentId: oid, gross: z.coerce.number().positive(), months: z.coerce.number().int().min(1).max(36).default(12) }).parse(req.query);
   const est = await Establishment.findById(establishmentId).lean(); if (!est) throw fail(404, 'Establishment not found');
   const a = assessEmiratisation({ employees: await Employee.find({ establishmentId }).lean(), establishment: est });
-  const grossFils = Math.round(gross * 100); const n = nafisScenario({ grossWageFils: grossFils });
+  const grossFils = Math.round(gross * 100); const n = nafisScenario({ grossWageFils: grossFils, tier: a.tier || 1 });
   const slotFine = n.finePerMonthFils;
   res.json({ assessment: { gap: a.gap, monthlyExposureFils: a.monthlyExposureFils }, nafis: n, comparison: hiringVsFine({ grossWageFils: grossFils, nafisSubsidyFils: n.modelledSubsidyFils, monthlyFineFils: slotFine, months }) });
 }));

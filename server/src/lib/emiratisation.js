@@ -4,6 +4,13 @@ import { getRulePack } from './rules.js';
 const wageOf = (c) => c.basicFils + c.housingFils + c.transportFils + (c.allowances || []).reduce((a, x) => a + x.amountFils, 0);
 const addMonths = (d, n) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + n); return x; };
 
+/** Monthly contribution for one unfilled role on a date. Tier 1 has effective-dated steps; Tier 2 keeps the base figure. */
+export function contributionFils(r, tier, onDate = new Date()) {
+  const d = new Date(onDate).toISOString().slice(0, 10);
+  const step = tier === 1 ? (r.tier1Contribution || []).filter((x) => x.from <= d).at(-1) : null;
+  return step ? step.fils : r.finePerSlotPerMonthFils;
+}
+
 /** Next semi-annual checkpoint on or after `onDate` (Tier 1). */
 export function nextCheckpoint(r, onDate) {
   const d = new Date(onDate).toISOString().slice(0, 10);
@@ -63,22 +70,24 @@ export function assessEmiratisation({ employees, establishment, onDate = new Dat
     applicable: tier > 0, tier, headcount, required, checkpoint,
     qualifyingCount: qualifying.length, qualifying, notQualifying, inGrace,
     gap, rawGap, thresholds: { crossed, next },
-    monthlyExposureFils: gap * r.finePerSlotPerMonthFils,
-    annualExposureFils: gap * r.finePerSlotPerMonthFils * 12,
+    contributionPerRoleFils: contributionFils(r, tier, onDate),
+    monthlyExposureFils: gap * contributionFils(r, tier, onDate),
+    annualExposureFils: gap * contributionFils(r, tier, onDate) * 12,
     alerts,
     reason: tier === 0 ? (headcount < r.tier2MinHeadcount ? `Below ${r.tier2MinHeadcount} employees` : 'Not in a designated sector and below 50 employees') : undefined,
     rulePack: `${pack.id}@${pack.version}`,
   };
 }
 
-export function nafisScenario({ grossWageFils, hires = 1, onDate = new Date() }) {
+export function nafisScenario({ grossWageFils, hires = 1, onDate = new Date(), tier = 1 }) {
   const r = getRulePack('UAE-MAINLAND', onDate).emiratisation;
+  const fine = contributionFils(r, tier, onDate);
   const subsidy = Math.min(Math.round((grossWageFils * r.nafis.maxSubsidyPct) / 100), r.nafis.capPerMonthFils);
   const netCost = grossWageFils - subsidy;
   return {
     grossWageFils, hires, modelledSubsidyFils: subsidy, netMonthlyCostFils: netCost,
-    finePerMonthFils: r.finePerSlotPerMonthFils,
-    annualSavingVsFineFils: (r.finePerSlotPerMonthFils - netCost) * 12 * hires,
+    finePerMonthFils: fine,
+    annualSavingVsFineFils: (fine - netCost) * 12 * hires,
     note: 'NAFIS eligibility depends on the candidate and programme rules; this is a scenario only.',
   };
 }

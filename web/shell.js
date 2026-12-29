@@ -2,64 +2,40 @@
 // active pill, a floating tool rail, breadcrumbs + live clock, a command palette and a profile menu with
 // appearance controls. Ideas inspired by modern ERP dashboards; all code here is original.
 import { THEMES, applyTheme } from './ext.js';
+import { MENU, SETTINGS, EMP_MENU, PHONE, groupOf, familyOf, findPages, allPages } from './nav.js';
 
-export const GROUPS = [
-  { key: 'home', label: 'Dashboard', labelAr: 'لوحة التحكم', mods: ['dash'] },
-  { key: 'people', label: 'People', labelAr: 'الموظفون', mods: ['emp', 'people', 'requests', 'reflect'] },
-  { key: 'time', label: 'Time', labelAr: 'الوقت', mods: ['attendance', 'timeplus', 'leave', 'away'] },
-  { key: 'payroll', label: 'Payroll', labelAr: 'الرواتب', mods: ['pay', 'payplus', 'eosb'] },
-  { key: 'comp', label: 'Compliance', labelAr: 'الامتثال', mods: ['emi', 'docs', 'audit'] },
-  { key: 'talent', label: 'Talent', labelAr: 'المواهب', mods: ['ats', 'talent'] },
-  { key: 'insights', label: 'Insights', labelAr: 'التحليلات', mods: ['insights'] },
-  { key: 'admin', label: 'Admin', labelAr: 'الإدارة', mods: ['platform', 'setup'] },
-];
-export const EMP_GROUPS = [
-  { key: 'home', label: 'Home', labelAr: 'الرئيسية', mods: ['ehome'] },
-  { key: 'time', label: 'Time', labelAr: 'الوقت', mods: ['eclock', 'eshift', 'eleave', 'eaway'] },
-  { key: 'pay', label: 'Pay & services', labelAr: 'الرواتب والخدمات', mods: ['epay', 'eservices'] },
-  { key: 'req', label: 'Requests', labelAr: 'الطلبات', mods: ['ereq', 'edocs', 'etag'] },
-  { key: 'growth', label: 'Growth', labelAr: 'التطوير', mods: ['egrowth', 'ereflect'] },
-  { key: 'help', label: 'Assistant', labelAr: 'المساعد', mods: ['evoice', 'eai'] },
-];
-const DESC = {
-  ehome: 'Your day at a glance', eclock: 'Clock in and out with Face ID', eshift: 'Your roster and corrections', eleave: 'Apply and track leave', eaway: "Who's out on your team",
-  epay: 'Payslips as PDF', eservices: 'Expenses, loans, airfare, insurance, perks', ereq: 'Letters and HR requests', edocs: 'Your visa, ID and passport', etag: 'Your digital ID card',
-  egrowth: 'Goals, feedback, recognition, surveys', ereflect: 'Weekly wellbeing check-in', evoice: 'Speak in your language', eai: 'Ask HR anything',
-  dash: 'Everything due today, ranked by risk', emp: 'Profiles, documents and contracts', people: 'Expenses, visas, insurance, assets', requests: 'Letters and employee requests', reflect: 'Wellbeing check-ins',
-  attendance: 'Clock-ins, GPS and selfies', timeplus: 'Shifts, roster, holidays, corrections', leave: 'Requests and approvals', away: "Who's out this month",
-  pay: 'Compute, approve and export WPS', payplus: 'Loans, overtime, airfare, journals', eosb: 'End-of-service calculator',
-  emi: 'Quota, fines and NAFIS', docs: 'Visa and ID expiry radar', audit: 'Every change, who and when',
-  ats: 'Applicant pipeline', talent: 'AI hiring agent, offers, performance', insights: 'Cash-flow forecast and retention', platform: 'Reports, API, integrations, rules', setup: 'Company settings and go-live checklist',
-};
+
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } } };
 let S; // context
 
-export const groupOf = (m) => GROUPS.find((g) => g.mods.includes(m)) || EMP_GROUPS.find((g) => g.mods.includes(m));
-const groupsFor = (ctx) => (ctx.isStaff() ? GROUPS : EMP_GROUPS);
+const name = (ctx, m) => ctx.t(m);
+const title = (ctx, g) => (ctx.lang() === 'ar' ? g.labelAr : g.label);
+/** Groups this person can use. Each family of pages shows once, as its first page they may open. */
+function menuFor(ctx, withSettings) {
+  const allowed = new Set(ctx.mods());
+  return (ctx.isStaff() ? (withSettings ? [...MENU, SETTINGS] : MENU) : EMP_MENU).map((g) => ({ ...g, heads: g.items.map((f) => f.filter((m) => allowed.has(m))).filter((f) => f.length).map((f) => ({ id: f[0], pages: f })) })).filter((g) => g.heads.length);
+}
+export const settingsHead = (ctx) => SETTINGS.items[0].find((m) => ctx.mods().includes(m));
+/** Tabs for pages that share one menu item. */
+export function familyHtml(ctx) {
+  const fam = familyOf(ctx.cur).filter((m) => ctx.mods().includes(m)); if (fam.length < 2) return '';
+  return `<nav class="tabs famtabs" aria-label="${ctx.esc(name(ctx, fam[0]))}">${fam.map((m) => `<button data-fam="${m}" class="${m === ctx.cur ? 'on' : ''}" ${m === ctx.cur ? 'aria-current="page"' : ''}>${ctx.esc(name(ctx, m))}<span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}</nav>`;
+}
 
 /** Top navigation markup. Only groups with at least one module the user may open are shown. */
 export function navHtml(ctx) {
-  S = ctx; const allowed = new Set(ctx.mods());
-  const cg = groupOf(ctx.cur)?.key;
-  return `<nav class="gnav" id="gnav" aria-label="Main"><span class="gpill" aria-hidden="true"></span>${groupsFor(ctx).filter((g) => g.mods.some((m) => allowed.has(m))).map((g) => {
-    const mods = g.mods.filter((m) => allowed.has(m)); const single = mods.length === 1;
-    const lbl = ctx.lang() === 'ar' ? g.labelAr : g.label;
-    return `<div class="gitem" data-g="${g.key}"><button class="gbtn ${g.key === cg ? 'on' : ''}" ${single ? `data-m="${mods[0]}"` : `data-open="${g.key}" aria-haspopup="true" aria-expanded="false"`}>${ctx.esc(lbl)}<span class="gbadge" data-badge="${g.key}" hidden></span>${single ? '' : '<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'}</button>
-      ${single ? '' : `<div class="gmenu" role="menu" hidden>${mods.map((m) => `<button role="menuitem" class="gmi ${m === ctx.cur ? 'on' : ''}" data-m="${m}"><span class="gmi-ic">${ctx.icon(ctx.ICONS[m], 18)}</span><span><b>${ctx.esc(ctx.t(m))}</b><small>${ctx.esc(DESC[m] || '')}</small></span><span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}</div>`}</div>`;
+  S = ctx; const cg = groupOf(ctx.cur)?.key;
+  return `<nav class="gnav" id="gnav" aria-label="Main"><span class="gpill" aria-hidden="true"></span>${menuFor(ctx).map((g) => {
+    const single = g.heads.length === 1; const on = g.key === cg;
+    return `<div class="gitem" data-g="${g.key}"><button class="gbtn ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''} ${single ? `data-m="${g.heads[0].id}"` : `data-open="${g.key}" aria-haspopup="true" aria-expanded="false"`}>${ctx.esc(title(ctx, g))}<span class="gbadge" data-badge="${g.key}" hidden></span>${single ? '' : '<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'}</button>
+      ${single ? '' : `<div class="gmenu" role="menu" hidden>${g.heads.map(({ id, pages }) => `<button role="menuitem" class="gmi ${pages.includes(ctx.cur) ? 'on' : ''}" data-m="${id}"><span class="gmi-ic">${ctx.icon(ctx.ICONS[id], 18)}</span><span><b>${ctx.esc(name(ctx, id))}</b><small>${ctx.esc(allPages[id].d)}</small></span><span class="gbadge sm" data-badge="m:${id}" hidden></span></button>`).join('')}</div>`}</div>`;
   }).join('')}</nav>`;
 }
 
 // ---------------------------------------------------------------- phones & tablets: grouped drawer + bottom tab bar
-const PRIMARY = { staff: ['dash', 'emp', 'leave', 'pay', 'attendance'], emp: ['ehome', 'eclock', 'eleave', 'epay', 'ereq'] };
-const SHORT = { dash: 'Home', emp: 'People', leave: 'Leave', pay: 'Payroll', attendance: 'Attendance', ehome: 'Home', eclock: 'Attendance', eleave: 'Leave', epay: 'Payslips', ereq: 'Requests' };
-const SHORT_AR = { dash: 'الرئيسية', emp: 'الموظفون', leave: 'الإجازات', pay: 'الرواتب', attendance: 'الحضور', ehome: 'الرئيسية', eclock: 'الحضور', eleave: 'الإجازات', epay: 'الرواتب', ereq: 'الطلبات' };
-
 /** Slide-out drawer used below 961px for HR and employees: every module, grouped like the desktop menus. */
 export function drawerHtml(ctx) {
-  const allowed = ctx.mods(); const set = new Set(allowed); const ar = ctx.lang() === 'ar';
-  const groups = groupsFor(ctx).map((g) => ({ ...g, mods: g.mods.filter((m) => set.has(m)) })).filter((g) => g.mods.length);
-  const placed = new Set(groups.flatMap((g) => g.mods)); const rest = allowed.filter((m) => !placed.has(m));
-  if (rest.length) groups.push({ key: 'more', label: 'More', labelAr: 'المزيد', mods: rest });
+  const ar = ctx.lang() === 'ar'; const groups = menuFor(ctx, true);
   const tool = (id, label, d) => `<button class="sn-tool" id="${id}" type="button">${ctx.icon(d, 18)}<span>${label}</span></button>`;
   const dark = document.documentElement.dataset.mode === 'dark';
   return `<aside class="sidenav" id="sidenav" aria-label="Main" role="dialog" aria-modal="true">
@@ -67,22 +43,22 @@ export function drawerHtml(ctx) {
     <div class="sn-who"><span class="av">${ctx.esc(ctx.ini(ctx.me().name))}</span><div style="min-width:0"><b>${ctx.esc(ctx.me().name)}</b><small>${ctx.esc(ctx.isStaff() ? ctx.me().roles.map((r) => r.replace('_', ' ')).join(', ') : 'Employee')}</small></div></div>
     <div class="sn-tools">
       ${tool('dSearch', 'Search', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4')}
-      ${ctx.isStaff() ? tool('dAdd', 'Create', 'M12 5v14M5 12h14') : tool('dTag', 'ID tag', 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z')}
+      ${ctx.isStaff() ? tool('dAdd', 'Create', 'M12 5v14M5 12h14') : tool('dTag', 'ID card', 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z')}
       ${tool('dMode', dark ? 'Light' : 'Dark', dark ? 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 2v2M12 20v2M2 12h2M20 12h2' : 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z')}
       ${tool('dLang', ar ? 'English' : 'عربي', 'M4 5h8M8 3v2M5 13c2-2 4-5 5-8M7 9c1 2 3 4 5 5M13 21l4-9 4 9M14.5 18h5')}
     </div>
-    <nav class="sn-nav">${groups.map((g) => `<div class="sn-group"><div class="sn-gl">${ctx.esc(ar ? g.labelAr : g.label)}<span class="gbadge" data-badge="${g.key}" hidden></span></div>${g.mods.map((m) => `<button class="nav ${m === ctx.cur ? 'on' : ''}" data-m="${m}" ${m === ctx.cur ? 'aria-current="page"' : ''}><span class="nav-ic">${ctx.icon(ctx.ICONS[m], 19)}</span><span class="nav-t"><b>${ctx.esc(ctx.t(m))}</b>${DESC[m] ? `<small>${ctx.esc(DESC[m])}</small>` : ''}</span><span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}</div>`).join('')}</nav>
+    <nav class="sn-nav">${groups.map((g) => `<div class="sn-group"><div class="sn-gl">${ctx.esc(title(ctx, g))}<span class="gbadge" data-badge="${g.key}" hidden></span></div>${g.heads.map(({ id, pages }) => `<button class="nav ${pages.includes(ctx.cur) ? 'on' : ''}" data-m="${id}" ${pages.includes(ctx.cur) ? 'aria-current="page"' : ''}><span class="nav-ic">${ctx.icon(ctx.ICONS[id], 19)}</span><span class="nav-t"><b>${ctx.esc(name(ctx, id))}</b><small>${ctx.esc(allPages[id].d)}</small></span><span class="gbadge sm" data-badge="m:${id}" hidden></span></button>`).join('')}</div>`).join('')}</nav>
     <div class="sn-foot"><button class="btn" id="so2" style="width:100%">${ctx.t('signout')}</button><div class="powered"><span>POWERED BY</span><img src="devx-logo-dark.png" alt="DevX Technologies"></div></div>
   </aside><div class="scrim" id="scrim" hidden></div>`;
 }
 
 /** Bottom tab bar on phones: four primary destinations plus "Menu" that opens the full drawer. */
 export function tabbarHtml(ctx) {
-  const set = new Set(ctx.mods()); const ar = ctx.lang() === 'ar';
-  const prim = PRIMARY[ctx.isStaff() ? 'staff' : 'emp'].filter((m) => set.has(m)).slice(0, 4);
-  const inPrim = prim.includes(ctx.cur);
-  return `<nav class="tabbar" id="tabbar" aria-label="Quick navigation">${prim.map((m) => `<button class="tb ${m === ctx.cur ? 'on' : ''}" data-m="${m}" ${m === ctx.cur ? 'aria-current="page"' : ''}>${ctx.icon(ctx.ICONS[m], 22)}<span>${ctx.esc((ar ? SHORT_AR : SHORT)[m] || ctx.t(m))}</span><span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}
-    <button class="tb ${inPrim ? '' : 'on'}" id="tbMenu" aria-controls="sidenav" aria-expanded="false">${ctx.icon('M4 7h16M4 12h16M4 17h10', 22)}<span>${inPrim ? (ar ? 'القائمة' : 'Menu') : ctx.esc(ctx.t(ctx.cur))}</span></button></nav>`;
+  const set = new Set(ctx.mods()); const staff = ctx.isStaff();
+  const prim = PHONE[staff ? 'staff' : 'emp'].filter((m) => set.has(m)).slice(0, 4); const here = (m) => familyOf(m).includes(ctx.cur); const inPrim = prim.some(here);
+  const label = (m) => (m === 'eclock' ? (ctx.lang() === 'ar' ? 'الحضور' : 'Clock in') : m === 'epay' ? (ctx.lang() === 'ar' ? 'راتبي' : 'Pay') : m === 'emp' ? (ctx.lang() === 'ar' ? 'الموظفون' : 'People') : name(ctx, m));
+  return `<nav class="tabbar ${staff ? '' : 'emp'}" id="tabbar" aria-label="Quick navigation">${prim.map((m) => `<button class="tb ${here(m) ? 'on' : ''} ${m === 'eclock' ? 'mid' : ''}" data-m="${m}" ${here(m) ? 'aria-current="page"' : ''}>${ctx.icon(ctx.ICONS[m], 22)}<span>${ctx.esc(label(m))}</span><span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}
+    <button class="tb ${inPrim ? '' : 'on'}" id="tbMenu" aria-controls="sidenav" aria-expanded="false">${ctx.icon('M4 7h16M4 12h16M4 17h10', 22)}<span>${ctx.lang() === 'ar' ? 'المزيد' : 'More'}</span></button></nav>`;
 }
 
 /** Drawer open/close, focus handling and the quick tools inside it. */
@@ -151,7 +127,7 @@ export function railHtml(ctx) {
     ${b('rMode', dark ? 'Light mode  ·  Shift D' : 'Dark mode  ·  Shift D', dark ? 'M12 4V2M12 22v-2M4.9 4.9L3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z' : 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', 3)}
     <i class="rsep"></i>
     ${b('rHelp', 'Shortcuts & help', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v.01M12 13a2.5 2.5 0 1 0-2.5-2.5', 4)}
-    ${b('rSet', ctx.isStaff() ? 'Settings' : 'My ID tag', ctx.isStaff() ? 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4' : 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z', 5)}
+    ${b('rSet', ctx.isStaff() ? 'Settings' : 'My ID card', ctx.isStaff() ? 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4' : 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z', 5)}
     <div class="rpop panel" id="rPop" hidden></div></aside>`;
 }
 function themePanel(ctx) {
@@ -160,9 +136,9 @@ function themePanel(ctx) {
     <h4>Appearance</h4><div class="seg rseg" role="group" aria-label="Appearance">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'System']].map(([k, l]) => `<button data-mode="${k}" class="${k === m ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 }
 export function pageHeadHtml(ctx) {
-  const g = groupOf(ctx.cur); const est = ctx.isStaff() ? ctx.estName() || 'Wasl' : 'My workspace';
-  const lbl = g ? (ctx.lang() === 'ar' ? g.labelAr : g.label) : '';
-  return `<div class="phead"><nav class="crumbs" aria-label="Breadcrumb"><span>${ctx.esc(est)}</span>${g && g.key !== 'home' && lbl !== ctx.t(ctx.cur) ? `<i>›</i><span>${ctx.esc(lbl)}</span>` : ''}<i>›</i><b>${ctx.esc(ctx.t(ctx.cur))}</b></nav>
+  const g = groupOf(ctx.cur); const est = ctx.isStaff() ? ctx.estName() || 'Wasl' : 'Wasl';
+  const lbl = g ? title(ctx, g) : '';
+  return `<div class="phead"><nav class="crumbs" aria-label="Breadcrumb"><span id="crumbEst">${ctx.esc(est)}</span>${g && lbl !== name(ctx, ctx.cur) ? `<i>›</i><span>${ctx.esc(lbl)}</span>` : ''}<i>›</i><b>${ctx.esc(name(ctx, ctx.cur))}</b></nav>
     <div class="livepill" id="livePill"><span class="ldot"></span><b id="liveClock">--:--</b><span class="lsep"></span><span id="liveTxt" class="xmuted">Gulf Standard Time</span><span class="lbar"><i id="liveBar" style="width:0"></i></span></div></div>`;
 }
 export function profileMenuHtml(ctx) {
@@ -170,9 +146,9 @@ export function profileMenuHtml(ctx) {
   const it = (id, label, d, extra = '') => `<button class="pmi" ${id} role="menuitem">${ctx.icon(d, 16)}<span>${label}</span>${extra}</button>`;
   const check = '<svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5 9-10"/></svg>';
   return `<div class="pm-head"><span class="av">${ctx.esc(ctx.ini(ctx.me().name))}</span><div><b>${ctx.esc(ctx.me().name)}</b><small>${ctx.esc(ctx.me().email || '')}</small></div></div>
-    ${ctx.isStaff() ? it('data-go="setup"', 'Settings', 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4') : it('data-go="etag"', 'My ID tag', 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z')}
+    ${ctx.isStaff() ? (settingsHead(ctx) ? it(`data-go="${settingsHead(ctx)}"`, 'Settings', 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4') : '') : it('data-go="etag"', 'My ID card', 'M4 6h16v12H4zM8 10h3M8 14h5M15 10h2v4h-2z')}
     ${ctx.isStaff() ? '' : it('data-pm="face"', 'Face ID', 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9.5 16a4 4 0 0 0 5 0')}
-    ${ctx.isStaff() ? '' : it('data-go="eclock"', 'My attendance', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2')}
+    ${ctx.isStaff() ? '' : it('data-go="eclock"', 'Attendance', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2')}
     ${it('data-pm="keys"', 'Keyboard shortcuts', 'M4 6h16v12H4zM8 10h.01M12 10h.01M16 10h.01M8 14h8')}
     <i class="pm-sep"></i>
     ${[['light', 'Light', 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 2v2M12 20v2M2 12h2M20 12h2'], ['dark', 'Dark', 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'], ['auto', 'Match system', 'M7 3h10v18H7zM11 18h2']].map(([k, l, d]) => it(`data-mode="${k}"`, l, d, k === m ? check : '')).join('')}
@@ -182,37 +158,49 @@ export function profileMenuHtml(ctx) {
     ${it('data-pm="out" class="pmi danger"', ctx.t('signout'), 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11')}`;
 }
 
-function palette(ctx, mode = 'search') {
-  const allowed = ctx.mods();
-  const actions = [
-    ['New employee', 'emp', 'waslNewEmployee'], ['Open the Face ID tablet link', 'timeplus', 'waslKioskLink'], ['Run payroll', 'pay'], ['Approve leave', 'leave'], ['New loan or fine', 'payplus'], ['Plan a hire with the AI agent', 'talent'], ['Upload a document', 'docs'], ['Paint the roster', 'timeplus'], ['Export a report', 'platform'], ['Check Emiratisation quota', 'emi'],
-    ['Clock in', 'eclock'], ['Apply for leave', 'eleave'], ['New expense claim', 'eservices'], ['Request a letter', 'ereq'], ['Download a payslip', 'epay'], ['Ask the voice assistant', 'evoice'], ['Thank a colleague', 'egrowth'],
-  ].filter(([, m]) => allowed.includes(m));
-  const items = mode === 'add' ? actions.map(([l, m, fn]) => ({ l, m, fn, d: ctx.t(m) })) : allowed.map((m) => ({ l: ctx.t(m), m, d: DESC[m] || '' })).concat(actions.map(([l, m, fn]) => ({ l, m, fn, d: ctx.t(m) })));
+const ACTIONS = [
+  ['New employee', 'emp', 'waslNewEmployee', 'add staff, hire, create employee', 'H'], ['Clear my desk', 'approvals', 'waslDesk', 'approve all, inbox', 'HMPC'], ['Calculate payroll', 'pay', '', 'run payroll, compute, salary', 'HP'], ['Someone is leaving', 'leaving', '', 'resignation, offboarding, termination', 'H'], ['Upload a document', 'docs', 'waslUpload', 'visa copy, passport scan', 'H'],
+  ['New loan or fine', 'loans', '', 'salary advance', 'HP'], ['Move staff from another system', 'switch', '', 'import, zoho, excel, csv', 'H'], ['Open the Face ID tablet link', 'facecfg', '', 'kiosk, look and verify', 'H'], ['Plan a hire with AI', 'aihire', '', 'hiring agent', 'H'], ['Plan the shifts', 'shifts', '', 'roster, rota', 'HM'], ['Export a report', 'rep', '', 'csv, excel', 'HMPC'],
+  ['Clock in', 'eclock', '', 'check-in, punch', 'E'], ['Ask for leave', 'eleave', '', 'sick, vacation, time off, holiday', 'E'], ['New expense claim', 'eclaims', '', 'receipt, reimbursement', 'E'], ['Ask for a letter', 'ereq', '', 'salary certificate, noc', 'E'], ['See why my pay changed', 'epay', 'waslExplainLast', 'salary less, payslip, explain', 'E'], ['Fix a missed clock-in', 'efix', '', 'regularization, forgot, correction', 'E'], ['Thank a colleague', 'ethanks', '', 'kudos', 'E'],
+];
+const TRY = ['Hire Omar Al-Maktoum as Senior Engineer, AED 22,000, start 1 Feb', 'Ahmed Khan wants 3 days annual leave from 26 Jan', 'Salary certificate for Priya Menon addressed to Emirates NBD'];
+const later = (fn, tries = 12) => setTimeout(() => { if (window[fn]?.() === false && tries) later(fn, tries - 1); }, 300); // waits for the page to finish loading
+/** One box for everything: people, pages, actions, other systems' words, and plain requests for Wasl to carry out. */
+export function palette(ctx, mode = 'search', preset = '') {
+  document.querySelector('.cpal-wrap')?.remove();
+  const allowed = ctx.mods(); const can = new Set(allowed); const staff = ctx.isStaff();
+  const actions = ACTIONS.filter(([, m]) => can.has(m)).map(([l, m, fn, also]) => ({ kind: 'act', l, m, fn, also, d: name(ctx, m) }));
+  let people = []; if (staff && mode === 'search') ctx.api('/employees').then((l) => { people = l; paint(); }).catch(() => {});
   const el = document.createElement('div'); el.className = 'sheet cpal-wrap';
-  el.innerHTML = `<div class="cpal panel" role="dialog" aria-modal="true" aria-label="${mode === 'add' ? 'Quick create' : 'Search'}"><div class="cpal-in">${ctx.icon(mode === 'add' ? 'M12 5v14M5 12h14' : 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', 18)}<input id="cpQ" placeholder="${mode === 'add' ? 'What do you want to create?' : 'Jump to a page or action…'}" autocomplete="off"><kbd>Esc</kbd></div><div class="cpal-list" id="cpL"></div></div>`;
+  el.innerHTML = `<div class="cpal panel" role="dialog" aria-modal="true" aria-label="${mode === 'add' ? 'Create' : 'Search'}"><div class="cpal-in">${ctx.icon(mode === 'add' ? 'M12 5v14M5 12h14' : 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', 18)}<input id="cpQ" role="combobox" aria-expanded="true" aria-controls="cpL" placeholder="${mode === 'add' ? 'What do you want to do?' : 'Find a person or page, or tell Wasl what to do'}" autocomplete="off"><kbd>Esc</kbd></div><div class="cpal-list" id="cpL" role="listbox"></div></div>`;
   document.body.appendChild(el);
-  let sel = 0; const q = el.querySelector('#cpQ'); const list = el.querySelector('#cpL');
-  const close = () => el.remove();
-  const paint = () => {
-    const s = q.value.toLowerCase(); const rows = items.filter((x) => !s || `${x.l} ${x.d}`.toLowerCase().includes(s)).slice(0, 10); sel = Math.min(sel, Math.max(0, rows.length - 1));
-    list.innerHTML = rows.map((x, i) => `<button class="cpal-row ${i === sel ? 'on' : ''}" data-m="${x.m}" data-fn="${x.fn || ''}">${ctx.icon(ctx.ICONS[x.m], 16)}<span><b>${ctx.esc(x.l)}</b><small>${ctx.esc(x.d)}</small></span></button>`).join('') || '<div class="empty">No matches</div>';
-    list.onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) { close(); ctx.go(b.dataset.m); if (b.dataset.fn) setTimeout(() => window[b.dataset.fn]?.(), 350); } };
-    return rows;
+  let sel = 0, rows = []; const q = el.querySelector('#cpQ'); const list = el.querySelector('#cpL'); q.value = preset;
+  const close = () => { el.remove(); };
+  const find = () => {
+    const raw = q.value.trim(), s = raw.toLowerCase(); if (mode === 'add') return actions.filter((a) => !s || `${a.l} ${a.d} ${a.also}`.toLowerCase().includes(s));
+    if (!s) return [...actions.slice(0, 5), ...(staff && can.has('emp') ? TRY.map((l) => ({ kind: 'ask', l, text: l, d: 'Wasl shows a plan first. Nothing happens until you approve.' })) : [])];
+    const who = s.length > 1 ? people.filter((e) => [e.fullName, e.fullNameAr, e.employeeNo, e.email].some((x) => String(x || '').toLowerCase().includes(s))).slice(0, 5).map((e) => ({ kind: 'person', l: e.fullName, id: e._id, d: [e.jobTitle, e.department, e.employeeNo].filter(Boolean).join(' · ') })) : [];
+    const pages = findPages(raw, allowed).slice(0, 6).map((x) => ({ kind: 'page', l: name(ctx, x.id), m: x.id, d: x.via ? `Also called “${x.via}”` : allPages[x.id].d }));
+    const acts = actions.filter((a) => a.l.toLowerCase().includes(s) || a.also.split(', ').some((w) => w.startsWith(s) || (s.length > 3 && w.includes(s)))).slice(0, 4);
+    const ask = raw.length > 2 ? [{ kind: 'ask', l: `Ask Wasl: “${raw}”`, text: raw, d: staff ? 'Wasl shows a plan first. Nothing happens until you approve.' : 'Answers from your own records' }] : [];
+    const sentence = raw.split(/\s+/).length > 3; return sentence ? [...ask, ...who, ...pages, ...acts] : [...who, ...pages, ...acts, ...ask];
   };
-  let rows = paint();
-  q.oninput = () => { sel = 0; rows = paint(); };
+  const run = (x) => { close(); if (x.kind === 'person') return ctx.openEmployee(x.id); if (x.kind === 'ask') return ctx.ask(x.text); if (x.fn === 'waslDesk') sessionStorage.setItem('wasl_desk', '1'); ctx.go(x.m); if (x.fn) later(x.fn); };
+  function paint() {
+    rows = find(); sel = Math.min(sel, Math.max(0, rows.length - 1));
+    list.innerHTML = rows.map((x, i) => `<button class="cpal-row ${i === sel ? 'on' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}">${x.kind === 'person' ? `<span class="av">${ctx.esc(ctx.ini(x.l))}</span>` : `<span class="cp-ic">${ctx.icon(x.kind === 'ask' ? allPages.eask.icon : x.kind === 'act' ? 'M5 12h14M13 6l6 6-6 6' : ctx.ICONS[x.m], 17)}</span>`}<span><b>${ctx.esc(x.l)}</b><small>${ctx.esc(x.d)}</small></span></button>`).join('') || '<div class="empty">Nothing found. Try another word.</div>';
+    ctx.translate(list); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  list.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) run(rows[+b.dataset.i]); };
+  q.oninput = () => { sel = 0; paint(); };
   q.onkeydown = (e) => {
-    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, rows.length - 1); rows = paint(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); rows = paint(); e.preventDefault(); }
-    else if (e.key === 'Enter' && rows[sel]) { close(); ctx.go(rows[sel].m); if (rows[sel].fn) setTimeout(() => window[rows[sel].fn]?.(), 350); }
-    else if (e.key === 'Escape') close();
+    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, rows.length - 1); paint(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); paint(); e.preventDefault(); } else if (e.key === 'Enter' && rows[sel]) { e.preventDefault(); run(rows[sel]); } else if (e.key === 'Escape') close();
   };
   el.onclick = (e) => { if (e.target === el) close(); };
-  q.focus();
+  paint(); ctx.translate(el); q.focus();
 }
 function shortcuts(ctx) {
-  ctx.sheetForm('Keyboard shortcuts', `<dl class="kv">${[['Ctrl / ⌘ + K', 'Search and jump anywhere'], ['N', 'Quick create'], ['/', 'Focus the AI command bar'], ['G then P', 'Go to Payroll'], ['G then E', 'Go to Employees'], ['G then D', 'Go to Dashboard'], ['Shift + D', 'Toggle light / dark'], ['Esc', 'Close menus and dialogs']].map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${v}</dd></div>`).join('')}</dl>`, async () => {}, 'Close');
+  ctx.sheetForm('Keyboard shortcuts', `<dl class="kv">${[['Ctrl / ⌘ + K or /', 'Search, or tell Wasl what to do'], ['N', 'Create something new'], ['G then H', 'Go to Home'], ...(ctx.isStaff() ? [['G then A', 'Go to Approvals'], ['G then P', 'Go to Payroll'], ['G then E', 'Go to Employees'], ['A / R / →', 'Approve, reject or skip while clearing your desk']] : [['G then L', 'Go to Leave'], ['G then P', 'Go to Payslips']]), ['Shift + D', 'Toggle light / dark'], ['Esc', 'Close menus and dialogs']].map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${v}</dd></div>`).join('')}</dl>`, async () => {}, 'Close');
 }
 
 // ---------------------------------------------------------------- wiring
@@ -221,13 +209,13 @@ export function wireShell(ctx) {
   S = ctx;
   wireDrawer(ctx);
   const nav = document.getElementById('gnav');
-  const closeMenus = () => nav?.querySelectorAll('.gmenu').forEach((m) => { m.hidden = true; m.previousElementSibling.setAttribute('aria-expanded', 'false'); });
+  const closeMenus = () => nav?.querySelectorAll('.gmenu').forEach((m) => { m.hidden = true; delete m.dataset.pinned; m.previousElementSibling.setAttribute('aria-expanded', 'false'); });
   if (nav) {
     nav.addEventListener('click', (e) => {
       const go = e.target.closest('[data-m]'); if (go) { closeMenus(); ctx.go(go.dataset.m); return; }
       const op = e.target.closest('[data-open]'); if (!op) return;
-      e.stopPropagation(); const menu = op.nextElementSibling; const open = menu.hidden; closeMenus();
-      if (open) { menu.hidden = false; op.setAttribute('aria-expanded', 'true'); menu.querySelector('.gmi')?.focus({ preventScroll: true }); }
+      e.stopPropagation(); const menu = op.nextElementSibling; const close = menu.dataset.pinned === '1'; closeMenus(); // hovering only previews; the first click keeps it open
+      if (!close) { menu.hidden = false; menu.dataset.pinned = '1'; op.setAttribute('aria-expanded', 'true'); if (e.detail === 0) menu.querySelector('.gmi')?.focus({ preventScroll: true }); }
     });
     nav.addEventListener('keydown', (e) => {
       const items = [...(e.target.closest('.gmenu')?.querySelectorAll('.gmi') || [])]; const i = items.indexOf(e.target);
@@ -238,8 +226,8 @@ export function wireShell(ctx) {
     // hover-open on desktop pointers
     nav.querySelectorAll('.gitem').forEach((it) => {
       let tmo; const btn = it.querySelector('[data-open]'); if (!btn) return;
-      it.onmouseenter = () => { if (!matchMedia('(hover:hover)').matches) return; clearTimeout(tmo); closeMenus(); it.querySelector('.gmenu').hidden = false; btn.setAttribute('aria-expanded', 'true'); };
-      it.onmouseleave = () => { tmo = setTimeout(() => { it.querySelector('.gmenu').hidden = true; btn.setAttribute('aria-expanded', 'false'); }, 160); };
+      it.onmouseenter = () => { if (!matchMedia('(hover:hover)').matches) return; clearTimeout(tmo); if (!it.querySelector('.gmenu').hidden) return; closeMenus(); it.querySelector('.gmenu').hidden = false; btn.setAttribute('aria-expanded', 'true'); };
+      it.onmouseleave = () => { if (it.querySelector('.gmenu').dataset.pinned) return; tmo = setTimeout(() => { it.querySelector('.gmenu').hidden = true; btn.setAttribute('aria-expanded', 'false'); }, 160); };
     });
     document.addEventListener('click', closeMenus);
     requestAnimationFrame(() => placePill(true));
@@ -248,12 +236,13 @@ export function wireShell(ctx) {
     document.fonts?.ready.then(() => placePill(false));
     if (!window.__pillResize) { window.__pillResize = true; addEventListener('resize', () => placePill(false)); }
   }
+  document.querySelectorAll('[data-fam]').forEach((b) => (b.onclick = () => ctx.go(b.dataset.fam)));
   // rail
   const $ = (id) => document.getElementById(id);
   if ($('rSearch')) {
     $('rSearch').onclick = () => palette(ctx, 'search'); $('rAdd').onclick = () => palette(ctx, 'add');
     $('rMode').onclick = () => { const dark = document.documentElement.dataset.mode === 'dark'; store.set('wasl_mode', dark ? 'light' : 'dark'); applyTheme(); syncThemeUi(ctx); };
-    $('rHelp').onclick = () => shortcuts(ctx); $('rSet').onclick = () => ctx.go(ctx.isStaff() ? 'setup' : 'etag');
+    $('rHelp').onclick = () => shortcuts(ctx); $('rSet').onclick = () => ctx.go(ctx.isStaff() ? settingsHead(ctx) || 'dash' : 'etag'); if (ctx.isStaff() && !settingsHead(ctx)) $('rSet').hidden = true;
     const pop = $('rPop'); const paintPop = () => { pop.innerHTML = themePanel(ctx); };
     $('rTheme').onclick = (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; if (!pop.hidden) paintPop(); };
     pop.onclick = (e) => {
@@ -296,7 +285,7 @@ export function wireShell(ctx) {
     const r = d?.record; if (!$('liveTxt')) return;
     const fmt = (x) => new Date(x).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
     const first = r?.sessions?.[0]?.clockIn?.at || r?.clockIn?.at;
-    $('liveTxt').innerHTML = first ? `<b style="color:var(--ink)">${r.open ? 'On shift' : 'Shift complete'}</b><small>In at ${fmt(first)}${r.lateMinutes ? ` · ${r.lateMinutes} min late` : ' · on time'}</small>` : '<b style="color:var(--ink)">Not clocked in</b><small>Time › Attendance to start</small>';
+    $('liveTxt').innerHTML = first ? `<b style="color:var(--ink)">${r.open ? 'On shift' : 'Shift complete'}</b><small>In at ${fmt(first)}${r.lateMinutes ? ` · ${r.lateMinutes} min late` : ' · on time'}</small>` : '<b style="color:var(--ink)">Not clocked in</b><small>Tap Clock in to start</small>';
     const worked = r?.minutesWorked || 0; $('liveBar').style.width = `${Math.min(100, Math.round((worked / 480) * 100))}%`;
   }).catch(() => {});
   window.waslRefreshLive = ctx.isStaff() ? null : mine; if (!ctx.isStaff()) mine();
@@ -308,31 +297,25 @@ export function wireShell(ctx) {
       if (!S) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(S, 'search'); return; }
-      if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.sheet')) return;
-      if (e.key === '/') { e.preventDefault(); document.getElementById('cmd')?.focus(); }
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.sheet,.desk')) return;
+      if (e.key === '/' && !(S.cur === 'emp' && document.getElementById('empQ'))) { e.preventDefault(); palette(S, 'search'); }
       else if (e.key === 'n') { e.preventDefault(); palette(S, 'add'); }
       else if (e.key === 'D' && e.shiftKey) document.getElementById('rMode')?.click();
       else if (e.key === 'g') gPrefix = Date.now();
-      else if (Date.now() - gPrefix < 900) { const m = (S.isStaff() ? { p: 'pay', e: 'emp', d: 'dash', l: 'leave', a: 'attendance' } : { p: 'epay', d: 'ehome', l: 'eleave', a: 'eclock', e: 'eservices' })[e.key]; if (m) S.go(m); gPrefix = 0; }
+      else if (Date.now() - gPrefix < 900) { const m = (S.isStaff() ? { p: 'pay', e: 'emp', h: 'dash', d: 'dash', l: 'leave', a: 'approvals', t: 'attendance' } : { p: 'epay', h: 'ehome', d: 'ehome', l: 'eleave', a: 'eclock' })[e.key]; if (m && S.mods().includes(m)) S.go(m); gPrefix = 0; }
     });
   }
 }
 
-async function loadBadges(ctx) {
+export async function loadBadges(ctx) {
   const set = (key, n) => document.querySelectorAll(`[data-badge="${key}"]`).forEach((b) => { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; });
-  const safe = (p) => ctx.api(p).catch(() => null);
+  const safe = (p) => ctx.api(p, { fresh: true }).catch(() => null);
   if (!ctx.isStaff()) {
-    const [sv, rv] = await Promise.all([safe('/me/surveys'), safe('/me/reviews')]);
-    const g = (Array.isArray(sv) ? sv.filter((x) => !x.answered).length : 0) + (Array.isArray(rv) ? rv.filter((x) => !x.submitted).length : 0);
-    set('m:egrowth', g); set('growth', g); return;
+    const [sv, rv, pl] = await Promise.all([safe('/me/surveys'), safe('/me/reviews'), safe('/me/policies')]); const count = (a, f) => (Array.isArray(a) ? a.filter(f).length : 0);
+    const s1 = count(sv, (x) => !x.answered), f1 = count(rv, (x) => !x.submitted), p1 = count(pl, (x) => x.mustConfirm && !x.confirmedAt);
+    set('m:esurveys', s1); set('m:efeed', f1); set('growth', s1 + f1); set('m:epolicies', p1); set('req', p1); return;
   }
-  const [ws, exp, disp, req] = await Promise.all([safe('/workspace'), safe('/expenses?status=submitted'), safe('/attendance/disputes'), ctx.has('hr_admin') ? safe('/requests') : null]);
-  const leave = ws?.counts?.pendingLeave || 0, apps = ws?.counts?.openApplicants || 0;
-  const expN = Array.isArray(exp) ? exp.length : 0, dispN = Array.isArray(disp) ? disp.length : 0;
-  const reqN = Array.isArray(req) ? req.filter((r) => ['open', 'in_progress'].includes(r.status)).length : 0;
-  set('m:leave', leave); set('m:timeplus', dispN); set('time', leave + dispN);
-  set('m:people', expN); set('m:requests', reqN); set('people', expN + reqN);
-  set('m:ats', apps); set('talent', apps);
+  const a = await safe('/approvals?count=1'); set('approvals', a?.total || 0); set('m:approvals', a?.total || 0); // the only number in the menu: what needs your yes
 }
 
 /** After a theme change: swap the rail's mode icon/label and repaint canvas-based visuals (no page reload needed). */

@@ -2,6 +2,7 @@
 // and immigration / government-process case management with dependencies, costs, rejections and grace periods.
 import { Router } from 'express';
 import { Employee, Establishment, Notification } from '../../models/index.js';
+import { teamIds, teamFilter, assertTeam } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { putFile, getFile } from '../../lib/storage.js';
 import { aiEnabled, ocrReceipt } from '../../lib/ai.js';
@@ -41,13 +42,14 @@ r.post('/me/expenses', ah(async (req, res) => {
   if (Date.now() - Date.parse(b.receiptDate) > 90 * 864e5) flags.push('OLDER_THAN_90_DAYS');
   if (!receipt) flags.push('NO_RECEIPT');
   const c = await ExpenseClaim.create({ employeeId: req.user.employeeId, category: b.category, merchant: b.merchant, trn: b.trn || undefined, receiptDate: b.receiptDate, description: b.description, totalFils: b.total, vatFils: b.vat, receipt, ocr: b.ocr, flags, duplicateOf });
-  await Notification.create({ audience: 'manager', title: 'Expense claim to approve', body: `${b.merchant} · AED ${(b.total / 100).toFixed(2)}`, link: '#people' }).catch(() => {});
+  await Notification.create({ audience: 'manager', title: 'Expense claim to approve', body: `${b.merchant} · AED ${(b.total / 100).toFixed(2)}`, link: '#approvals' }).catch(() => {});
   await audit(req, 'expense.submit', 'ExpenseClaim', c._id, null, { totalFils: b.total, flags }); res.status(201).json(c);
 }));
 r.get('/me/expenses', ah(async (req, res) => res.json(await ExpenseClaim.find({ employeeId: req.user.employeeId }).sort({ createdAt: -1 }).lean())));
-r.get('/expenses', requireRole('hr_admin', 'manager', 'payroll_maker', 'payroll_checker'), ah(async (req, res) => res.json(await ExpenseClaim.find(req.query.status ? { status: req.query.status } : {}).sort({ createdAt: -1 }).limit(500).populate('employeeId', 'fullName employeeNo department').lean())));
+r.get('/expenses', requireRole('hr_admin', 'manager', 'payroll_maker', 'payroll_checker'), ah(async (req, res) => res.json(await ExpenseClaim.find({ ...(req.query.status ? { status: req.query.status } : {}), ...(await teamFilter(req)) }).sort({ createdAt: -1 }).limit(500).populate('employeeId', 'fullName employeeNo department').lean())));
 r.get('/expenses/:id/receipt', requireRole('hr_admin', 'manager', 'payroll_maker', 'payroll_checker'), ah(async (req, res) => {
   const c = await ExpenseClaim.findById(req.params.id).lean(); if (!c?.receipt?.storageKey) throw fail(404, 'No receipt');
+  await assertTeam(req, c.employeeId);
   const f = await getFile({ tenantId: req.user.tenantId, storageKey: c.receipt.storageKey }); await audit(req, 'expense.receipt.view', 'ExpenseClaim', c._id);
   if (f.url) return res.json({ url: f.url }); res.setHeader('Content-Type', c.receipt.contentType); res.end(f.buffer);
 }));
@@ -56,6 +58,7 @@ r.post('/expenses/:id/decision', requireRole('hr_admin', 'manager', 'payroll_mak
   const b = z.object({ decision: z.enum(['approve', 'reject']), note: z.string().max(300).optional() }).parse(req.body);
   const c = await ExpenseClaim.findById(req.params.id); if (!c) throw fail(404, 'Claim not found');
   if (String(c.employeeId) === String(req.user.employeeId)) throw fail(403, 'You cannot approve your own claim.');
+  await assertTeam(req, c.employeeId);
   const finance = req.user.roles.some((x) => ['hr_admin', 'payroll_maker', 'payroll_checker', 'owner'].includes(x));
   if (c.status === 'submitted') {
     c.approvals.push({ level: 1, role: finance ? 'finance' : 'manager', by: req.user.id, decision: b.decision, note: b.note, at: new Date() });
@@ -67,7 +70,7 @@ r.post('/expenses/:id/decision', requireRole('hr_admin', 'manager', 'payroll_mak
     c.status = b.decision === 'reject' ? 'rejected' : 'approved';
   } else throw fail(409, `Claim is already ${c.status.replace(/_/g, ' ')}.`);
   await c.save();
-  await Notification.create({ audience: 'employee', employeeId: c.employeeId, title: `Expense claim ${c.status.replace(/_/g, ' ')}`, body: `${c.merchant} · AED ${(c.totalFils / 100).toFixed(2)}${b.note ? ` · ${b.note}` : ''}`, link: '#epeople' }).catch(() => {});
+  await Notification.create({ audience: 'employee', employeeId: c.employeeId, title: `Expense claim ${c.status.replace(/_/g, ' ')}`, body: `${c.merchant} · AED ${(c.totalFils / 100).toFixed(2)}${b.note ? ` · ${b.note}` : ''}`, link: '#eclaims' }).catch(() => {});
   await audit(req, `expense.${b.decision}`, 'ExpenseClaim', c._id, null, { status: c.status, note: b.note });
   if (c.status === 'approved') await emitEvent('expense.approved', { expenseId: String(c._id), employeeId: String(c.employeeId), totalFils: c.totalFils });
   res.json(c);
@@ -104,7 +107,7 @@ r.post('/me/benefits/requests', ah(async (req, res) => {
   const b = z.object({ kind: z.enum(['dependent_add', 'dependent_remove', 'card_replacement', 'plan_query']), dependent: z.object({ name: z.string().min(2), relation: z.string(), dateOfBirth: ymd.optional(), emiratesIdLast4: z.string().regex(/^\d{4}$/).optional() }).optional(), memberId: oid.optional(), notes: z.string().max(500).optional() }).parse(req.body);
   if (b.kind === 'dependent_add' && !b.dependent) throw fail(400, 'Add the dependent details.');
   const x = await BenefitRequest.create({ ...b, employeeId: req.user.employeeId });
-  await Notification.create({ audience: 'hr', title: `Insurance request: ${b.kind.replace(/_/g, ' ')}`, body: b.dependent?.name || b.notes || '', link: '#people' }).catch(() => {});
+  await Notification.create({ audience: 'hr', title: `Insurance request: ${b.kind.replace(/_/g, ' ')}`, body: b.dependent?.name || b.notes || '', link: '#approvals' }).catch(() => {});
   await audit(req, 'benefit.request', 'BenefitRequest', x._id, null, { kind: b.kind }); res.status(201).json(x);
 }));
 r.get('/benefits/requests', HR, ah(async (req, res) => res.json(await BenefitRequest.find(req.query.status ? { status: req.query.status } : { status: { $in: ['open', 'sent_to_broker'] } }).populate('employeeId', 'fullName employeeNo').sort({ createdAt: -1 }).lean())));
@@ -113,7 +116,7 @@ r.post('/benefits/requests/:id/status', HR, ah(async (req, res) => {
   const x = await BenefitRequest.findById(req.params.id); if (!x) throw fail(404, 'Request not found');
   x.status = status; x.handledBy = req.user.id; if (status !== 'sent_to_broker') x.closedAt = new Date(); await x.save();
   if (status === 'done' && x.kind === 'dependent_remove' && x.memberId) await InsuranceMember.updateOne({ _id: x.memberId }, { $set: { status: 'removed' } });
-  await Notification.create({ audience: 'employee', employeeId: x.employeeId, title: `Insurance request ${status.replace(/_/g, ' ')}`, body: x.kind.replace(/_/g, ' '), link: '#epeople' }).catch(() => {});
+  await Notification.create({ audience: 'employee', employeeId: x.employeeId, title: `Insurance request ${status.replace(/_/g, ' ')}`, body: x.kind.replace(/_/g, ' '), link: '#einsure' }).catch(() => {});
   await audit(req, 'benefit.request.status', 'BenefitRequest', x._id, null, { status }); res.json(x);
 }));
 r.get('/perks', ah(async (req, res) => res.json(await Perk.find({ active: true, $or: [{ validTo: null }, { validTo: { $gte: new Date() } }] }).sort({ category: 1, title: 1 }).lean())));
@@ -122,7 +125,7 @@ r.get('/me/perks', ah(async (req, res) => res.json(await Perk.find({ active: tru
 
 // =============================================================== Dependents
 const depIn = z.object({ name: z.string().min(2).max(100), nameAr: z.string().max(100).optional(), relation: z.enum(['spouse', 'son', 'daughter', 'father', 'mother', 'other']), dateOfBirth: ymd.optional(), nationality: z.string().max(60).optional(), sponsor: z.enum(['employee', 'company', 'other']).default('employee'), residenceExpiry: ymd.optional(), emiratesIdExpiry: ymd.optional(), passportExpiry: ymd.optional(), airfareEligible: z.boolean().optional() });
-r.get('/employees/:id/dependents', MGR, ah(async (req, res) => res.json(await Dependent.find({ employeeId: req.params.id }).lean())));
+r.get('/employees/:id/dependents', HR, ah(async (req, res) => res.json(await Dependent.find({ employeeId: req.params.id }).lean())));
 r.post('/employees/:id/dependents', HR, ah(async (req, res) => { const b = depIn.parse(req.body); if (!(await Employee.exists({ _id: req.params.id }))) throw fail(404, 'Employee not found'); const d = await Dependent.create({ ...b, employeeId: req.params.id }); await audit(req, 'dependent.create', 'Dependent', d._id, null, { relation: b.relation }); res.status(201).json(d); }));
 r.patch('/dependents/:id', HR, ah(async (req, res) => { const b = depIn.partial().parse(req.body); const before = await Dependent.findById(req.params.id).lean(); if (!before) throw fail(404, 'Dependent not found'); const d = await Dependent.findByIdAndUpdate(req.params.id, { $set: b }, { new: true }); await audit(req, 'dependent.update', 'Dependent', d._id, before, b); res.json(d); }));
 r.get('/me/dependents', ah(async (req, res) => res.json(await Dependent.find({ employeeId: req.user.employeeId }).lean())));
@@ -133,7 +136,7 @@ r.get('/dependents/expiring', HR, ah(async (req, res) => {
 
 // =============================================================== Company assets
 const assetIn = z.object({ tag: z.string().min(1).max(40), kind: z.enum(['laptop', 'phone', 'sim', 'vehicle', 'access_card', 'tools', 'uniform', 'other']), model: z.string().max(80).optional(), serial: z.string().max(80).optional(), value: money.optional(), purchasedAt: ymd.optional() });
-r.get('/assets', MGR, ah(async (req, res) => res.json(await CompanyAsset.find(req.query.employeeId ? { assignedTo: req.query.employeeId } : {}).populate('assignedTo', 'fullName employeeNo').sort({ tag: 1 }).lean())));
+r.get('/assets', MGR, ah(async (req, res) => res.json(await CompanyAsset.find({ ...(req.query.employeeId ? { assignedTo: req.query.employeeId } : {}), ...(await teamIds(req) ? { $and: [await teamFilter(req, 'assignedTo')] } : {}) }).populate('assignedTo', 'fullName employeeNo').sort({ tag: 1 }).lean())));
 r.post('/assets', HR, ah(async (req, res) => { const b = assetIn.parse(req.body); const a = await CompanyAsset.create({ ...b, valueFils: b.value, history: [{ at: new Date(), action: 'created', by: req.user.id }] }); await audit(req, 'asset.create', 'CompanyAsset', a._id, null, { tag: b.tag }); res.status(201).json(a); }));
 r.post('/assets/:id/assign', HR, ah(async (req, res) => {
   const { employeeId, note } = z.object({ employeeId: oid, note: z.string().max(200).optional() }).parse(req.body);
@@ -170,7 +173,7 @@ const RENEWAL_STEPS = (kind) => ({
   golden_visa: [{ key: 'eligibility', name: 'Eligibility check (salary/skills category)', owner: 'hr' }, { key: 'nomination', name: 'Nomination / application', owner: 'pro', dependsOn: ['eligibility'] }, { key: 'medical', name: 'Medical test', owner: 'employee', dependsOn: ['nomination'] }, { key: 'eid', name: 'Emirates ID', owner: 'pro', dependsOn: ['medical'] }],
 }[kind]);
 r.get('/immigration/cases', MGR, ah(async (req, res) => {
-  const cases = await ImmigrationCase.find(req.query.status ? { status: req.query.status } : { status: { $in: ['open', 'blocked'] } }).sort({ updatedAt: -1 }).populate('employeeId', 'fullName employeeNo').lean();
+  const cases = await ImmigrationCase.find({ status: req.query.status || { $in: ['open', 'blocked'] }, ...(await teamFilter(req)) }).sort({ updatedAt: -1 }).populate('employeeId', 'fullName employeeNo').lean();
   const now = Date.now();
   res.json(cases.map((c) => ({ ...c, readiness: recompute({ ...c }), overdue: c.steps.filter((s) => !['done', 'skipped'].includes(s.status) && s.dueDate && new Date(s.dueDate) < now).length, costFils: c.steps.reduce((a, s) => a + (s.costFils || 0), 0) })));
 }));

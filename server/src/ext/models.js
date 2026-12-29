@@ -408,6 +408,20 @@ export const SealedDocument = tenantModel('SealedDocument', new Schema({
   code: { type: String, required: true, unique: true }, kind: String, title: String, employeeId: Id, sha256: String, issuedBy: Id, revokedAt: Date,
 }, { timestamps: true }));
 
+// ======================= Policies & leaving checklist =======================
+export const PolicyDoc = tenantModel('PolicyDoc', new Schema({
+  title: { type: String, required: true }, titleAr: String, category: { type: String, default: 'General' },
+  body: { type: String, required: true, maxlength: 20000 }, bodyAr: { type: String, maxlength: 20000 },
+  version: { type: Number, default: 1 }, mustConfirm: { type: Boolean, default: false }, archived: { type: Boolean, default: false },
+  confirmations: [{ employeeId: { type: Id, ref: 'Employee' }, version: Number, at: Date }], updatedBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, archived: 1, category: 1 }]]);
+
+export const LeavingCase = tenantModel('LeavingCase', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, lastDay: { ...ymd, required: true }, reason: String,
+  status: { type: String, enum: ['open', 'done', 'cancelled'], default: 'open' },
+  ticks: [{ key: String, done: Boolean, by: Id, at: Date }], previousStatus: String, createdBy: Id, closedAt: Date,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, status: 1 }]]);
+
 // Platform-level key/value state (NOT tenant scoped): job cursors etc. Only touched by background workers.
 export const ExtState = mongoose.models.ExtState || model('ExtState', new Schema({ key: { type: String, unique: true }, value: Schema.Types.Mixed }, { timestamps: true }));
 
@@ -417,4 +431,5 @@ export const EXT_MODELS = {
   ExpenseClaim, InsurancePolicy, InsuranceMember, BenefitRequest, Perk, GradeBand, JobRequisition, CandidateProfile, Offer,
   Goal, Review, Recognition, Announcement, Survey, SurveyResponse, ImmigrationCase, Dependent, CompanyAsset, AssetRequest,
   SavedReport, ApiKey, IdempotencyRecord, Webhook, WebhookDelivery, Connector, Job, RuleVersion, FeatureSettings, CopilotMessage, ExportLog, SealedDocument,
+  PolicyDoc, LeavingCase,
 };
