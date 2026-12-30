@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { Employee, Establishment, Attendance, LeaveRequest, Notification } from '../../models/index.js';
 import { teamFilter, assertTeam } from '../../lib/scope.js';
+import { assertCanDecide } from '../lib/standins.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { localParts, evaluateDay, UAE_HOLIDAYS } from '../../lib/attendance.js';
 import { encryptField } from '../../lib/fieldcrypt.js';
@@ -127,7 +128,7 @@ r.get('/attendance/disputes', MGR, ah(async (req, res) => res.json(await Attenda
 r.post('/attendance/disputes/:id/decision', MGR, ah(async (req, res) => {
   const b = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().max(300).optional(), clockIn: hhmm.optional(), clockOut: hhmm.optional() }).parse(req.body);
   const d = await AttendanceDispute.findById(req.params.id); if (!d || d.status !== 'open') throw fail(404, 'Open dispute not found');
-  await assertTeam(req, d.employeeId);
+  await assertCanDecide(req, d.employeeId);
   d.status = b.decision; d.decidedBy = req.user.id; d.decidedAt = new Date(); d.decisionNote = b.note;
   if (b.decision === 'approved' && (b.clockIn || b.clockOut || d.requestedIn || d.requestedOut)) {
     const emp = await Employee.findById(d.employeeId).lean(); const est = await Establishment.findById(emp.establishmentId).lean();

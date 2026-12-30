@@ -10,6 +10,7 @@ import { evaluateClockIn, evaluateDay, summarize, localParts, upcomingHolidays }
 import { leaveBalances } from '../lib/leave.js';
 import { aiEnabled, callClaude } from '../lib/ai.js';
 import { config } from '../config.js';
+import { Trip } from '../ext/models.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -209,22 +210,24 @@ r.get('/attendance', requireRole('hr_admin', 'manager', 'payroll_maker'), ah(asy
   const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : localParts(new Date()).date;
   const mine = await teamFilter(req);
   const empQ = { status: 'active', ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}), ...(await teamFilter(req, '_id')) };
-  const [emps, recs, leaves] = await Promise.all([
+  const [emps, recs, leaves, trips] = await Promise.all([
     Employee.find(empQ).select('fullName employeeNo department jobTitle establishmentId').lean(),
     Attendance.find({ date, ...mine, ...(req.query.establishmentId ? { establishmentId: req.query.establishmentId } : {}) }).lean(),
     LeaveRequest.find({ status: 'approved', startDate: { $lte: new Date(`${date}T23:59:59Z`) }, endDate: { $gte: new Date(`${date}T00:00:00Z`) } }).select('employeeId type').lean(),
+    Trip.find({ status: { $in: ['approved', 'closed'] }, startDate: { $lte: date }, endDate: { $gte: date } }).select('employeeId destination').lean(),
   ]);
   const grouped = {}; for (const a of recs) (grouped[String(a.employeeId)] ||= []).push(a);
   const byEmp = Object.fromEntries(Object.entries(grouped).map(([k, v]) => [k, dayView(v)]));
   const onLeave = Object.fromEntries(leaves.map((l) => [String(l.employeeId), l.type]));
+  const onTrip = Object.fromEntries(trips.map((x) => [String(x.employeeId), x.destination]));
   const rows = emps.map((e) => {
     const a = byEmp[String(e._id)];
-    const state = a ? (a.open ? 'in' : 'out') : onLeave[String(e._id)] ? 'leave' : 'absent';
-    return { employee: e, state, leaveType: onLeave[String(e._id)], record: a };
-  }).sort((x, y) => ['in', 'out', 'leave', 'absent'].indexOf(x.state) - ['in', 'out', 'leave', 'absent'].indexOf(y.state));
+    const state = a ? (a.open ? 'in' : 'out') : onLeave[String(e._id)] ? 'leave' : onTrip[String(e._id)] ? 'trip' : 'absent';
+    return { employee: e, state, leaveType: onLeave[String(e._id)], trip: onTrip[String(e._id)], record: a };
+  }).sort((x, y) => ['in', 'out', 'trip', 'leave', 'absent'].indexOf(x.state) - ['in', 'out', 'trip', 'leave', 'absent'].indexOf(y.state));
   res.json({
     date, rows,
-    counts: { total: rows.length, in: rows.filter((x) => x.state === 'in').length, out: rows.filter((x) => x.state === 'out').length, leave: rows.filter((x) => x.state === 'leave').length, absent: rows.filter((x) => x.state === 'absent').length, late: Object.values(byEmp).filter((a) => a.lateMinutes > 0).length, outside: Object.values(byEmp).filter((a) => a.sessions.some((x) => x.clockIn?.insideGeofence === false)).length },
+    counts: { total: rows.length, in: rows.filter((x) => x.state === 'in').length, out: rows.filter((x) => x.state === 'out').length, leave: rows.filter((x) => x.state === 'leave').length, trip: rows.filter((x) => x.state === 'trip').length, absent: rows.filter((x) => x.state === 'absent').length, late: Object.values(byEmp).filter((a) => a.lateMinutes > 0).length, outside: Object.values(byEmp).filter((a) => a.sessions.some((x) => x.clockIn?.insideGeofence === false)).length },
   });
 }));
 

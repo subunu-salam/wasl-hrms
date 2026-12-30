@@ -10,17 +10,31 @@ const COMMUNITY = {
   chat: p('Chat', 'المحادثات', 'Message everyone, a team or one person', 'HMPCE', 'community chat, messages, cliq, slack, teams, whatsapp, group chat, dm, talk to hr', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5'),
   acks: p('Acknowledgements', 'الإقرارات', 'Read, then tick or sign', 'HMPCE', 'sign, signature, e-sign, consent, undertaking, must read, declaration, agreement, forms, confirm', 'M4 20h16M5 15l9-9 3 3-9 9H5zM13 7l3 3'),
 };
+// Pages everyone has: "mine" for each person, plus the team or company side for managers and HR.
+const SHARED = {
+  help: p('Help', 'المساعدة', 'Find an answer or ask a question', 'HMPCE', 'helpdesk, help desk, tickets, faq, support, it support, question, query, cases', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 17v.01M12 14a2.8 2.8 0 1 0-2.8-3'),
+  training: p('Training', 'التدريب', 'Courses, quizzes and certificates', 'HMPCE', 'lms, learning, courses, certificate, certification, quiz, e-learning, safety training, upskilling', 'M3 9l9-5 9 5-9 5zM7 11.5V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.5M21 9v6'),
+  timesheets: p('Timesheets', 'سجلات العمل', 'Hours by project', 'HMPCE', 'project, projects, billable hours, time log, client hours, job costing', 'M4 5h16v15H4zM4 9h16M8 3v4M16 3v4M8 13h2M12 13h2M8 16h2M12 16h2'),
+  trips: p('Business trips', 'رحلات العمل', 'Ask, get approval, add receipts', 'HMPCE', 'travel, travel desk, travel request, per diem, trip advance, work travel', 'M4 8h16v12H4zM9 8V5h6v3M4 13h16'),
+  visits: p('Field visits', 'الزيارات الميدانية', 'Check in at a customer', 'HMPCE', 'customer visit, client visit, field trip, sales visit, site visit, gps', 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'),
+  talks: p('One-to-ones', 'اللقاءات الفردية', 'Talk notes and growth plans', 'HMPCE', '1:1, one on one, check-in talk, development plan, idp, growth plan, career, feedback talk', 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a5 5 0 0 1 9-3 5 5 0 0 1 9 3'),
+};
 export const PAGES = {
   dash: p('Home', 'الرئيسية', 'What needs you today', 'HMPC', 'dashboard, command center, my space, overview'),
   approvals: p('Approvals', 'الموافقات', 'Everything waiting for your yes', 'HMPC', 'inbox, pending requests, to do, tasks, workflow, review', 'M9 12l2 2 4-5M4 5h16v14H4z'),
-  requests: p('Letters & requests', 'الخطابات والطلبات', 'All letters, bank changes and queries', 'H', 'request centre, request hub, helpdesk, cases, tickets, salary certificate, noc, experience letter'),
+  requests: p('Letters & requests', 'الخطابات والطلبات', 'All letters, bank changes and queries', 'H', 'request centre, request hub, salary certificate, noc, experience letter'),
   claims: p('Expense claims', 'مطالبات المصروفات', 'Every claim and its receipt', 'HMPC', 'reimbursement, travel expenses, receipts', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'),
 
+  aprules: p('Stand-ins & rules', 'البدلاء والقواعد', 'Who approves while you are away', 'HMPC', 'delegate, delegation, approval workflow, approval matrix, escalation, out of office, substitute', 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20a6 6 0 0 1 12 0M16 8h6M19 5l3 3-3 3'),
+
   ...COMMUNITY,
+  ...SHARED,
 
   emp: p('Employees', 'الموظفون', 'Profiles, documents and contracts', 'HMPC', 'staff, people, directory, core hr, my team, reportees, employee information'),
   tree: p('Company tree', 'الهيكل التنظيمي', 'Who reports to whom', 'HMPC', 'org chart, organisation chart, organization tree, reporting to, hierarchy', 'M12 3v5M5 16v-4h14v4M12 8v4M3 16h4v4H3zM10 16h4v4h-4zM17 16h4v4h-4z'),
   perf: p('Performance', 'الأداء', 'Reviews and goals', 'HM', 'okr, kra, kpi, appraisal, 360, probation review, goals', 'M3 17l6-6 4 4 8-8M15 7h6v6'),
+  grid: p('Talent grid', 'مصفوفة المواهب', 'Who is ready for more', 'HM', '9 box, nine box, 9-box, succession, potential, high performers', 'M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16'),
+  payrev: p('Pay review', 'مراجعة الرواتب', 'Raises for the year, within a budget', 'HMC', 'increment, appraisal, salary review, compensation, raise, promotion', 'M4 17l5-5 4 4 7-8M15 8h5v5M4 21h16'),
   reflect: p('Wellbeing', 'الرفاهية', 'How the team feels, as averages', 'H', 'wellness, mood, pulse, happiness'),
   surveys: p('Surveys', 'الاستبيانات', 'Ask the team, see thank-yous', 'HM', 'engagement, enps, recognition, kudos', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5'),
   gear: p('Equipment', 'المعدات', 'Laptops, phones and tools', 'HM', 'assets, asset management, laptop, sim, uniform', 'M4 5h16v11H4zM2 20h20'),
@@ -44,9 +58,10 @@ export const PAGES = {
   acc: p('Accounting', 'المحاسبة', 'Journals, bank rejections, checks', 'HPC', 'journal, reconciliation, xero, zoho books, quickbooks, general ledger, bank rejection', 'M5 3h14v18H5zM9 7h6M9 11h2M13 11h2M9 15h2M13 15h2'),
 
   jobs: p('Jobs', 'الوظائف', 'Open positions and careers page', 'HM', 'requisitions, vacancies, job openings, recruitment, manpower planning', 'M3 8h18v12H3zM8 8V5h8v3M3 13h18'),
-  aihire: p('Hire with AI', 'التوظيف بالذكاء الاصطناعي', 'Describe the hire, approve the plan', 'H', 'hiring agent, ai agent, onboarding', 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z'),
+  aihire: p('Hire with AI', 'التوظيف بالذكاء الاصطناعي', 'Describe the hire, approve the plan', 'H', 'hiring agent, ai agent', 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z'),
   ats: p('Candidates', 'المرشحون', 'Applicants, stage by stage', 'HM', 'applicant tracker, ats, applicants, pipeline, recruit, cv'),
-  offers: p('Offers', 'عروض العمل', 'Offer letters and signatures', 'HM', 'offer letter, onboarding, e-sign', 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h3'),
+  joining: p('Joining', 'الانضمام', 'Everything ready before day one', 'HM', 'onboarding, new joiner, induction, pre-boarding, new hire, buddy, first day', 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 8l4 4-4 4M13 12H3'),
+  offers: p('Offers', 'عروض العمل', 'Offer letters and signatures', 'HM', 'offer letter, e-sign', 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h3'),
 
   docs: p('Visas & IDs', 'التأشيرات والهويات', 'What expires, and when', 'HMPC', 'document radar, compliance, passport, emirates id, visa expiry, labour card, trade licence, document tracking'),
   cases: p('Visa cases', 'معاملات التأشيرات', 'Renewals and cancellations, step by step', 'HM', 'pro, immigration, visa process, visa renewal, cancellation', 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h4'),
@@ -74,6 +89,8 @@ export const PAGES = {
 export const EMP_PAGES = {
   ehome: p('Home', 'الرئيسية', 'Your day at a glance', 'E', 'dashboard, my space'),
   ...COMMUNITY,
+  ...SHARED,
+  ejoin: p('My first weeks', 'أسابيعي الأولى', 'What to do when you start', 'E', 'onboarding, joining, induction, new joiner, buddy', 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 8l4 4-4 4M13 12H3'),
   eclock: p('Attendance', 'الحضور', 'Clock in, clock out, your hours', 'E', 'check-in, sign in, punch, face id'),
   efix: p('Fix attendance', 'تصحيح الحضور', 'Forgot to clock in or out?', 'E', 'regularization, regularisation, correction, missed punch', PAGES.fix.icon),
   eshift: p('Shifts', 'مناوباتي', 'Your next four weeks', 'E', 'roster, rota, my shift'),
@@ -83,7 +100,7 @@ export const EMP_PAGES = {
   epay: p('Payslips', 'قسائم الرواتب', 'Your pay, explained line by line', 'E', 'salary, salary slip, pay, wages, my finances'),
   eclaims: p('Expense claims', 'مطالبات المصروفات', 'Get money back', 'E', 'reimbursement, receipt, travel', PAGES.claims.icon),
   eloans: p('Loans & air ticket', 'السلف وتذكرة السفر', 'Advances and your yearly ticket', 'E', 'salary advance, loan, airfare, flight', PAGES.loans.icon),
-  ereq: p('Letters & requests', 'الخطابات والطلبات', 'Certificates, bank changes, queries', 'E', 'salary certificate, noc, helpdesk, experience letter, resignation'),
+  ereq: p('Letters & requests', 'الخطابات والطلبات', 'Certificates, bank changes, queries', 'E', 'salary certificate, noc, experience letter, resignation'),
   edocs: p('My documents', 'وثائقي', 'Visa, Emirates ID, passport', 'E', 'visa, emirates id, passport, files'),
   ethings: p('Equipment & visa', 'المعدات والتأشيرة', 'Company items and visa steps', 'E', 'assets, laptop, visa status, family', PAGES.gear.icon),
   einsure: p('Insurance & perks', 'التأمين والمزايا', 'Your card, clinics and offers', 'E', 'medical card, hospital, clinic, benefits, discounts', PAGES.insure.icon),
@@ -101,12 +118,12 @@ export const EMP_PAGES = {
 const G = (key, label, labelAr, items) => ({ key, label, labelAr, items: items.map((x) => (Array.isArray(x) ? x : [x])) });
 export const MENU = [
   G('home', 'Home', 'الرئيسية', ['dash']),
-  G('approvals', 'Approvals', 'الموافقات', [['approvals', 'requests', 'claims']]),
+  G('approvals', 'Approvals', 'الموافقات', [['approvals', 'requests', 'help', 'claims', 'aprules']]),
   G('community', 'Community', 'المجتمع', [['community', 'chat', 'acks']]),
-  G('people', 'People', 'الموظفون', ['emp', 'tree', 'perf', ['reflect', 'surveys'], 'gear', 'insure', 'policies']),
-  G('time', 'Time', 'الوقت', [['attendance', 'fix'], ['shifts', 'shifttypes'], 'leave', 'away', 'holidays']),
+  G('people', 'People', 'الموظفون', ['emp', 'tree', ['perf', 'talks', 'grid', 'payrev'], 'training', ['reflect', 'surveys'], 'gear', 'insure', 'policies']),
+  G('time', 'Time', 'الوقت', [['attendance', 'fix', 'visits'], ['shifts', 'shifttypes'], 'timesheets', 'leave', 'trips', 'away', 'holidays']),
   G('pay', 'Pay', 'الرواتب', ['pay', 'ot', 'loans', 'air', ['eosb', 'leaving'], 'acc']),
-  G('hiring', 'Hiring', 'التوظيف', [['jobs', 'aihire'], 'ats', 'offers']),
+  G('hiring', 'Hiring', 'التوظيف', [['jobs', 'aihire'], 'ats', 'offers', 'joining']),
   G('comp', 'Compliance', 'الامتثال', [['docs', 'cases', 'family'], ['emi', 'hirefine'], 'fines', 'audit']),
   G('reports', 'Reports', 'التقارير', ['rep', 'renewals', 'retention']),
 ];
@@ -114,10 +131,10 @@ export const SETTINGS = G('settings', 'Settings', 'الإعدادات', [['setup
 export const EMP_MENU = [
   G('home', 'Home', 'الرئيسية', ['ehome']),
   G('community', 'Community', 'المجتمع', [['community', 'chat', 'acks']]),
-  G('time', 'My time', 'وقتي', [['eclock', 'efix'], 'eshift', 'eleave', ['eaway', 'etree']]),
+  G('time', 'My time', 'وقتي', [['eclock', 'efix', 'visits'], 'eshift', 'timesheets', 'eleave', 'trips', ['eaway', 'etree']]),
   G('pay', 'My pay', 'راتبي', ['epay', 'eclaims', 'eloans']),
-  G('req', 'My requests', 'طلباتي', ['ereq', 'edocs', 'ethings', 'einsure', 'epolicies', 'etag']),
-  G('growth', 'My growth', 'تطوري', ['egoals', 'efeed', 'ethanks', ['ereflect', 'esurveys']]),
+  G('req', 'My requests', 'طلباتي', [['help', 'ereq'], 'edocs', 'ethings', 'einsure', 'epolicies', 'etag']),
+  G('growth', 'My growth', 'تطوري', ['training', ['talks', 'egoals', 'efeed'], 'ejoin', 'ethanks', ['ereflect', 'esurveys']]),
   G('ask', 'Ask Wasl', 'اسأل وصل', ['eask']),
 ];
 export const PHONE = { staff: ['dash', 'approvals', 'community', 'emp', 'attendance', 'pay', 'docs'], emp: ['ehome', 'community', 'eclock', 'eleave'] };

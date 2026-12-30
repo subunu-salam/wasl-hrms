@@ -3,9 +3,9 @@
 // so their rules (second approver, balances, audit) stay exactly the same.
 import { Router } from 'express';
 import { Employee, Establishment, LeaveRequest, PayrollRun, PayrollInput, ServiceRequest, ComplianceDocument, Notification, User } from '../../models/index.js';
-import { ExpenseClaim, Loan, AirfareRequest, AttendanceDispute, JobRequisition, BenefitRequest, AssetRequest, CompanyAsset, ImmigrationCase, PolicyDoc, LeavingCase } from '../models.js';
+import { Trip, Timesheet, Project, PayReview, ExpenseClaim, Loan, AirfareRequest, AttendanceDispute, JobRequisition, BenefitRequest, AssetRequest, CompanyAsset, ImmigrationCase, PolicyDoc, LeavingCase } from '../models.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
-import { teamFilter } from '../../lib/scope.js';
+import { decides, options } from '../lib/standins.js';
 import { getRulePack } from '../../lib/rules.js';
 import { assessEmiratisation } from '../../lib/emiratisation.js';
 import { outstandingFils } from '../lib/payrollPlus.js';
@@ -27,23 +27,23 @@ const words = (s) => String(s || '').replace(/_/g, ' ');
 /** Everything this person can decide right now, oldest first. `safe` = no warning found, fine to approve in bulk. */
 async function approvalsFor(req) {
   const is = (...x) => req.user.roles.some((k) => x.includes(k) || k === 'owner'); const hr = is('hr_admin'), finance = is('hr_admin', 'payroll_maker', 'payroll_checker');
-  const team = await teamFilter(req); const mine = (id) => String(id?._id || id) === String(req.user.employeeId || '-'); const me = (id) => String(id || '') === String(req.user.id);
+  const map = await decides(req); const team = map ? { employeeId: { $in: [...map.keys()] } } : {}; const rules = await options(); const aed = (f) => `AED ${(f / 100).toLocaleString('en-AE')}`; const mine = (id) => String(id?._id || id) === String(req.user.employeeId || '-'); const me = (id) => String(id || '') === String(req.user.id);
   const who = 'fullName department'; const items = [];
-  const push = (type, x, o) => items.push({ type, id: x._id, who: x.employeeId?.fullName || o.who || '', team: x.employeeId?.department || '', at: x.createdAt, own: mine(x.employeeId), safe: false, notes: [], ...o });
+  const push = (type, x, o) => items.push({ type, id: x._id, ...(map ? { employeeId: x.employeeId?._id } : {}), who: x.employeeId?.fullName || o.who || '', team: x.employeeId?.department || '', at: x.createdAt, own: mine(x.employeeId), safe: false, notes: [], ...o });
   const jobs = [];
   if (is('hr_admin', 'manager')) {
     jobs.push(LeaveRequest.find({ status: { $in: ['pending', 'approved'] }, ...team }).populate('employeeId', who).lean().then((all) => {
-      for (const l of all.filter((x) => x.status === 'pending' && x.employeeId)) {
+      for (const l of all.filter((x) => x.status === 'pending' && x.employeeId && (hr || !x.firstApproval?.at))) {
         const clash = all.filter((o) => String(o._id) !== String(l._id) && o.employeeId?.department === l.employeeId.department && String(o.employeeId?._id) !== String(l.employeeId._id) && o.startDate <= l.endDate && o.endDate >= l.startDate).map((o) => o.employeeId.fullName);
         const notes = [...(clash.length ? [`Also away: ${[...new Set(clash)].slice(0, 3).join(', ')}`] : []), ...(l.unpaidDays ? [`${l.unpaidDays} unpaid day(s)`] : []), ...(l.warnings || [])];
-        push('leave', l, { title: `${words(l.type)[0].toUpperCase()}${words(l.type).slice(1)} leave`, from: d10(l.startDate), to: d10(l.endDate), days: l.days, detail: l.reason || '', notes, safe: !notes.length && l.days <= 5, decide: { path: `/leave/${l._id}/decision`, yes: { decision: 'approved' }, no: { decision: 'rejected' } } });
+        push('leave', l, { title: `${words(l.type)[0].toUpperCase()}${words(l.type).slice(1)} leave`, from: d10(l.startDate), to: d10(l.endDate), days: l.days, detail: l.reason || '', notes, safe: !notes.length && l.days <= 5, step: l.firstApproval?.at ? `${l.firstApproval.name} said yes` : rules.leaveDays != null && l.days > rules.leaveDays && !hr ? 'HR decides after you' : undefined, decide: { path: `/leave/${l._id}/decision`, yes: { decision: 'approved' }, no: { decision: 'rejected' } } });
       }
     }));
     jobs.push(AttendanceDispute.find({ status: 'open', ...team }).populate('employeeId', who).lean().then((all) => all.forEach((x) => push('correction', x, { title: 'Attendance fix', from: x.date, detail: x.reason, notes: [x.requestedIn && `In at ${x.requestedIn}`, x.requestedOut && `Out at ${x.requestedOut}`].filter(Boolean), decide: { path: `/attendance/disputes/${x._id}/decision`, yes: { decision: 'approved' }, no: { decision: 'rejected' } } }))));
   }
   jobs.push(ExpenseClaim.find({ status: { $in: finance ? ['submitted', 'manager_approved'] : ['submitted'] }, ...team }).populate('employeeId', who).lean().then((all) => all.filter((c) => !(c.approvals || []).some((a) => me(a.by))).forEach((c) => {
     const notes = (c.flags || []).map((f) => words(f).toLowerCase());
-    push('claim', c, { title: `Claim · ${c.merchant}`, amountFils: c.totalFils, from: d10(c.receiptDate), detail: c.description || words(c.category), notes, safe: !notes.length && c.totalFils <= 50000, step: c.status === 'submitted' ? 'First approval' : 'Second approval', receipt: !!c.receipt?.storageKey, decide: { path: `/expenses/${c._id}/decision`, yes: { decision: 'approve' }, no: { decision: 'reject' } } });
+    push('claim', c, { title: `Claim · ${c.merchant}`, amountFils: c.totalFils, from: d10(c.receiptDate), detail: c.description || words(c.category), notes, safe: !notes.length && c.totalFils <= 50000, step: c.status === 'submitted' ? 'First approval' : 'Second approval', receipt: !!c.receipt?.storageKey, decide: c.status === 'manager_approved' && rules.claimFils != null && c.totalFils > rules.claimFils && !is('payroll_checker') ? undefined : { path: `/expenses/${c._id}/decision`, yes: { decision: 'approve' }, no: { decision: 'reject' } } });
   })));
   if (is('hr_admin', 'payroll_checker')) jobs.push(Loan.find({ status: 'pending' }).populate('employeeId', who).lean().then((all) => all.filter((l) => !me(l.createdBy)).forEach((l) => push('loan', l, { title: { loan: 'Loan', advance: 'Salary advance', fine: 'Fine' }[l.kind] || l.kind, amountFils: l.principalFils, detail: l.reason || '', notes: [`AED ${(l.installmentFils / 100).toLocaleString('en-AE')} a month from ${l.startPeriod}`], decide: { path: `/loans/${l._id}/decision`, yes: { decision: 'approve' }, no: { decision: 'reject' } } }))));
   if (is('payroll_checker')) jobs.push(PayrollRun.find({ status: 'pending_approval' }).select('-lines').lean().then((all) => all.filter((x) => !me(x.makerId)).forEach((x) => push('payroll', x, { who: 'Payroll', title: x.title || `Payroll for ${x.period}`, amountFils: x.totals?.netFils, detail: 'Check the numbers before you approve.', review: 'pay', period: x.period }))));
@@ -54,8 +54,14 @@ async function approvalsFor(req) {
     jobs.push(BenefitRequest.find({ status: 'open' }).populate('employeeId', who).lean().then((all) => all.forEach((x) => push('insurance', x, { title: `Insurance · ${words(x.kind)}`, detail: [x.dependent?.name, x.notes].filter(Boolean).join(' · '), review: 'insure' }))));
     jobs.push(AssetRequest.find({ status: 'open' }).populate('employeeId', who).lean().then((all) => all.forEach((x) => push('item', x, { title: `Item · ${words(x.kind)}`, detail: x.reason || '', due: d10(x.neededBy), review: 'gear' }))));
   }
+  if (is('hr_admin', 'manager')) {
+    jobs.push(Trip.find({ status: 'pending', ...team, ...(hr ? {} : { needs: { $ne: 'hr' } }) }).populate('employeeId', who).lean().then((all) => all.forEach((t) => push('trip', t, { title: `Trip to ${t.destination}`, amountFils: t.estimateFils || undefined, from: t.startDate, to: t.endDate, detail: t.purpose || '', step: t.needs === 'hr' ? `${t.approvals.at(-1)?.name || 'Manager'} said yes` : rules.tripFils != null && t.estimateFils > rules.tripFils && !hr ? 'HR decides after you' : undefined, notes: t.advanceFils ? [`Cash advance ${aed(t.advanceFils)}`] : [], decide: { path: `/trips/${t._id}/decision`, yes: { decision: 'approve' }, no: { decision: 'reject' } } }))));
+    jobs.push(Promise.all([Timesheet.find({ status: 'submitted', ...team }).populate('employeeId', who).lean(), Project.find().select('name').lean()]).then(([all, projects]) => { const name = new Map(projects.map((p) => [String(p._id), p.name])); all.forEach((t) => { const minutes = t.lines.reduce((a, l) => a + l.minutes, 0); const used = [...new Set(t.lines.map((l) => name.get(String(l.projectId))))].filter(Boolean); push('timesheet', { ...t, createdAt: t.submittedAt || t.createdAt }, { title: `Timesheet · ${Math.round(minutes / 6) / 10} hours`, from: t.weekStart, detail: used.join(', '), notes: minutes > 48 * 60 ? ['More than 48 hours'] : [], safe: minutes <= 48 * 60, decide: { path: `/timesheets/${t._id}/decision`, yes: { decision: 'approve' }, no: { decision: 'reject' } } }); }); }));
+  }
+  if (is('hr_admin', 'payroll_checker')) jobs.push(PayReview.find({ status: 'submitted' }).select('title effectiveFrom submittedBy createdAt').lean().then((all) => all.filter((x) => !me(x.submittedBy)).forEach((x) => push('payreview', x, { who: 'Pay review', title: x.title, detail: `From ${x.effectiveFrom}`, review: 'payrev' }))));
   await Promise.all(jobs);
   const soon = d10(Date.now() + 3 * 864e5);
+  if (map) for (const i of items) { const x = i.employeeId || ''; const cover = map.get(String(x)); if (cover) i.notes = [`Standing in for ${cover}`, ...i.notes]; delete i.employeeId; }
   for (const i of items) { i.urgent = !!(i.late || (i.type === 'leave' && i.from && i.from <= soon) || i.type === 'payroll'); if (i.own) { i.safe = false; i.decide = undefined; } }
   return items.sort((a, b) => b.urgent - a.urgent || new Date(a.at) - new Date(b.at));
 }

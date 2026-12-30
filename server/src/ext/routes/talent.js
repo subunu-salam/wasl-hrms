@@ -12,6 +12,8 @@ import { GradeBand, JobRequisition, CandidateProfile, Offer, Goal, Review, Recog
 import { parseCv, matchScore, validateHire, onboardingSteps } from '../lib/agents.js';
 import { respondentHash, scanUpload } from '../lib/platform.js';
 import { offerPdf } from '../lib/pdfDocs.js';
+import { startJoining } from '../lib/joining.js';
+import { invite } from '../lib/workRules.js';
 import { z, fail, money, ymd, oid, decodeUpload, sendPdf, sealedPdf, publicBase, emitEvent } from './_util.js';
 
 const r = Router();
@@ -20,9 +22,9 @@ const HR = requireRole('hr_admin');
 const MGR = requireRole('hr_admin', 'manager');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-export async function sendEmail(to, subject, text) {
+export async function sendEmail(to, subject, text, attachments) {
   if (!(process.env.RESEND_API_KEY && process.env.MAIL_FROM) || !to) return false;
-  const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: process.env.MAIL_FROM, to, subject, text }), signal: AbortSignal.timeout(15000) }).catch(() => null);
+  const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: process.env.MAIL_FROM, to, subject, text, ...(attachments ? { attachments } : {}) }), signal: AbortSignal.timeout(15000) }).catch(() => null);
   return !!res?.ok;
 }
 
@@ -83,10 +85,18 @@ r.get('/requisitions/:id/pipeline', MGR, ah(async (req, res) => {
   res.json(Object.fromEntries(stages.map((s) => [s, aps.filter((a) => a.stage === s).map((a) => ({ ...a, profile: profiles.find((p) => String(p.applicantId) === String(a._id)) })).sort((x, y) => (y.profile?.match?.score || 0) - (x.profile?.match?.score || 0))])));
 }));
 r.post('/applicants/:id/interviews', MGR, ah(async (req, res) => {
-  const b = z.object({ at: z.string(), with: z.string().max(80), mode: z.enum(['onsite', 'video', 'phone']).default('video'), feedback: z.string().max(1000).optional(), rating: z.number().min(0).max(5).optional() }).parse(req.body);
-  const p = await CandidateProfile.findOneAndUpdate({ applicantId: req.params.id }, { $push: { interviews: { ...b, at: new Date(b.at) } } }, { upsert: true, new: true });
-  await audit(req, 'applicant.interview', 'Applicant', req.params.id, null, { at: b.at, mode: b.mode }); res.json(p);
+  const b = z.object({ at: z.string().refine((x) => !Number.isNaN(Date.parse(x)), 'Choose a valid date and time.'), with: z.string().max(80), mode: z.enum(['onsite', 'video', 'phone']).default('video'), minutes: z.number().int().min(10).max(480).default(45), place: z.string().max(300).optional(), feedback: z.string().max(1000).optional(), rating: z.number().min(0).max(5).optional(), send: z.boolean().default(false) }).parse(req.body);
+  const { send, ...x } = b; const a = await Applicant.findById(req.params.id).lean(); if (!a) throw fail(404, 'Candidate not found'); let invited = false;
+  if (send && a.email) invited = await sendEmail(a.email, `Interview: ${a.role || 'your application'}`, `Dear ${a.name},\n\nWe would like to talk to you on ${new Date(b.at).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Dubai' })} (UAE time)${b.place ? `\n${b.place}` : ''}.\n\nThe attached invite adds it to your calendar.`, [{ filename: 'interview.ics', content: Buffer.from(interviewInvite(a, x)).toString('base64') }]);
+  const p = await CandidateProfile.findOneAndUpdate({ applicantId: req.params.id }, { $push: { interviews: { ...x, at: new Date(b.at), ...(invited ? { invitedAt: new Date() } : {}) } } }, { upsert: true, new: true });
+  await audit(req, 'applicant.interview', 'Applicant', req.params.id, null, { at: b.at, mode: b.mode, invited }); res.json({ ...p.toObject(), invited });
 }));
+const MODE = { onsite: 'At the office', video: 'Video call', phone: 'Phone call' };
+const interviewInvite = (a, x) => invite({ uid: `interview-${a._id}-${+new Date(x.at)}`, title: `Interview: ${a.name}${a.role ? ` · ${a.role}` : ''}`, start: x.at, minutes: x.minutes || 45, place: x.place || MODE[x.mode] || '', notes: `With ${x.with}` });
+r.get('/applicants/:id/interviews', MGR, ah(async (req, res) => res.json(((await CandidateProfile.findOne({ applicantId: req.params.id }).lean())?.interviews || []).sort((a, b) => new Date(b.at) - new Date(a.at)))));
+r.get('/applicants/:id/interviews/:iid/invite.ics', MGR, ah(async (req, res) => { const [a, p] = await Promise.all([Applicant.findById(req.params.id).lean(), CandidateProfile.findOne({ applicantId: req.params.id }).lean()]); const x = p?.interviews?.find((i) => String(i._id) === req.params.iid); if (!a || !x) throw fail(404, 'Interview not found'); res.setHeader('Content-Type', 'text/calendar; charset=utf-8'); res.setHeader('Content-Disposition', 'attachment; filename="interview.ics"'); res.end(interviewInvite(a, x)); }));
+/** Links to put the open jobs on job sites: one feed for all, and one link per job. */
+r.get('/requisitions/share', MGR, ah(async (req, res) => { const base = publicBase(req); const jobs = await JobRequisition.find({ status: 'open' }).select('title').lean(); res.json({ feed: `${base}/api/public/careers/${req.user.tenantId}/jobs.xml`, page: `${base}/careers.html#${req.user.tenantId}`, jobs: jobs.map((j) => ({ _id: j._id, title: j.title, link: `${base}/careers.html#${req.user.tenantId}/${j._id}` })) }); }));
 
 // =============================================================== Offers & e-signature
 const offerIn = z.object({ applicantId: oid.optional(), requisitionId: oid.optional(), candidateName: z.string().min(2), candidateEmail: z.string().email().optional(), jobTitle: z.string().min(2), grade: z.string().optional(), establishmentId: oid, startDate: ymd, basic: money, housing: money.default(0), transport: money.default(0), other: money.default(0), probationMonths: z.number().int().min(0).max(6).default(6), noticeDays: z.number().int().min(0).max(90).default(30), visaType: z.string().max(80).optional(), lang: z.enum(['en', 'ar', 'dual']).default('dual') });
@@ -130,7 +140,7 @@ r.post('/offers/:id/convert', HR, ah(async (req, res) => {
   const vc = existingCase || await ImmigrationCase.create({ employeeId: e._id, offerId: o._id, subjectName: e.fullName, establishmentId: est._id, kind: 'new_hire', jurisdiction: est.jurisdiction, steps: onboardingSteps({ startDate: start, jurisdiction: est.jurisdiction, visa: /national/i.test(o.visaType || '') ? 'uae_national' : est.jurisdiction === 'FREEZONE' ? 'freezone' : 'mainland' }).map((s) => (s.key === 'offer_signed' ? { ...s, status: 'done', doneAt: o.signature.at } : s)), createdBy: req.user.id, source: 'offer' });
   await AssetRequest.insertMany(['laptop', 'email_account', 'access_card'].map((kind) => ({ employeeId: e._id, kind, reason: `New joiner ${e.fullName}`, neededBy: o.startDate, source: 'offer' })));
   const reviews = await scheduleProbation(e);
-  o.employeeId = e._id; await o.save();
+  o.employeeId = e._id; await o.save(); await startJoining({ employee: e, startDate: start, offerId: o._id, userId: req.user.id });
   if (o.applicantId) await Applicant.updateOne({ _id: o.applicantId }, { $set: { stage: 'hired', movedAt: new Date() } });
   await audit(req, 'offer.convert', 'Offer', o._id, null, { employeeId: e._id, visaCaseId: vc._id, reviews: reviews.length });
   await emitEvent('employee.onboarding', { employeeId: String(e._id), offerId: String(o._id), startDate: start });

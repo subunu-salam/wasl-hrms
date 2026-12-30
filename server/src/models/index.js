@@ -165,6 +165,7 @@ const leaveSchema = new Schema({
   status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending' },
   decidedBy: { type: Id, ref: 'User' },
   decidedAt: Date,
+  firstApproval: { by: Id, name: String, at: Date }, // long leave: the manager said yes, HR still has to
   source: { type: String, enum: ['web', 'mobile', 'whatsapp', 'agent'], default: 'web' },
   // pay split decided by the leave engine at request time
   fullDays: Number, halfDays: Number, unpaidDays: Number,
@@ -256,6 +257,10 @@ const notifSchema = new Schema({
 notifSchema.plugin(tenantPlugin);
 notifSchema.index({ tenantId: 1, dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } });
 notifSchema.index({ tenantId: 1, createdAt: -1 });
+// Phone notifications listen here (set by ext/lib/push.js; nothing happens when they are off).
+notifSchema.pre('save', function () { this.$locals.fresh = this.isNew; });
+notifSchema.post('save', function (doc) { if (doc.$locals.fresh) globalThis.__waslNotice?.([doc]); });
+notifSchema.post('insertMany', (docs) => { globalThis.__waslNotice?.(docs); });
 export const Notification = model('Notification', notifSchema);
 
 // ---------- Employee request centre (letters, data changes, salary queries, ...) ----------

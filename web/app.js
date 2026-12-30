@@ -1,9 +1,13 @@
 // Wasl HRMS web client. Plain ES modules, no build step.
 import { translateTree } from './i18n.js';
-import { installExt, wireThemeButton, accentRgb } from './ext.js';
+import { installExt, download as saveFile, wireThemeButton, accentRgb } from './ext.js';
 import { familyHtml, palette, loadBadges, navHtml, railHtml, pageHeadHtml, profileMenuHtml, wireShell, drawerHtml, tabbarHtml } from './shell.js';
 import { allPages, pagesFor, OLD } from './nav.js';
 import { installHub, briefHtml, fineCardHtml, wireHome, explainSheet } from './hub.js';
+import { installWork } from './work.js';
+import { installDesk } from './desk.js';
+import { installGrowth, partyCard, todoCard } from './growth.js';
+import { installPhone, phoneCard, phoneOff } from './phone.js';
 import { installCommunity, homeCard, startChat, pulse } from './community.js';
 import './face.js';
 const API = '/api';
@@ -55,7 +59,7 @@ async function getOrSend(path, opts = {}) {
 const prefetch = (paths) => (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => paths.forEach((x) => api(x).catch(() => {})));
 
 let tt;
-function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(tt); tt = setTimeout(() => (el.hidden = true), 3200); }
+function toast(m) { const el = $('#toast'); el.textContent = m; translateTree(el, L); el.hidden = false; clearTimeout(tt); tt = setTimeout(() => (el.hidden = true), 3200); }
 const fail = (e) => toast(e.message);
 const has = (...r) => me?.roles?.some((x) => r.includes(x) || x === 'owner');
 
@@ -287,6 +291,7 @@ function shell() {
   $('#whoBtn').onclick = (e) => { e.stopPropagation(); const m = $('#whoMenu'); m.hidden = !m.hidden; $('#whoBtn').setAttribute('aria-expanded', String(!m.hidden)); };
   if (!window.__whoBound) { window.__whoBound = true; document.addEventListener('click', (e) => { const m = $('#whoMenu'); if (m && !m.hidden && !e.target.closest('#whoMenu')) m.hidden = true; }); }
   { const on = document.querySelector('.navpills .nav.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  { const f = document.querySelector('.famtabs .on'); const box = f?.closest('.famtabs'); if (f && box) box.scrollLeft += f.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - f.offsetWidth) / 2; }
   if ($('#lb')) $('#lb').onclick = () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); };
   $('#askBtn').onclick = () => palette(SH);
   wireShell(SH);
@@ -348,7 +353,7 @@ const views = {
     const first = (me.name || '').split(' ')[0]; const today = new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' });
     const todo = d.actions.filter((a) => a.go !== 'approvals'); const stat = (v, l, sub, m, cls = '') => `<button class="panel stat tap" data-go="${m}"><div class="v num ${cls}">${v}</div><span class="lbl">${l}</span><div class="d">${sub}</div></button>`;
     V(`<div class="eyebrow">${esc(today)}</div><h1>Good day, <em>${esc(first)}</em></h1>
-    ${briefHtml(ap, d)}<div id="commSlot"></div>
+    ${briefHtml(ap, d)}<div id="todoSlot"></div><div id="commSlot"></div><div id="partySlot"></div>
     <div class="grid ${fine ? 'g3' : ''} homework"><div class="panel ${fine ? 'span2' : ''}"><h2>Needs attention</h2><div class="list">
       ${todo.length ? todo.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}</div></div>${fine ? fineCardHtml(fine) : ''}</div>
     <div class="grid ${d.scope === 'team' ? 'g3' : 'g4'}" style="margin-top:16px">
@@ -363,7 +368,7 @@ const views = {
         <div class="chart" id="chart"></div></div>` : ''}
       <div class="panel"><h2>${d.scope === 'team' ? 'Your team by department' : 'People by team'}</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>
     </div>`);
-    wireHome($('#view')); homeCard($('#commSlot')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
+    wireHome($('#view')); homeCard($('#commSlot')); todoCard($('#todoSlot')); partyCard($('#partySlot')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
 
 
 
@@ -1166,7 +1171,7 @@ Object.assign(views, {
     const an = h.balances.annual || {}; const annPct = an.entitlement ? Math.min(100, (an.remaining / an.entitlement) * 100) : 0;
     V(`<div class="eyebrow">${esc(today)} · ${esc(h.profile.establishment || '')}</div>
     <h1>Hello, <em>${esc(first)}</em></h1><p class="sub">${esc(h.profile.jobTitle || '')} · ${esc(h.profile.department || '')} · ${esc(h.profile.employeeNo)}</p>
-    <div id="faceSlot"></div><div id="commSlot"></div><div class="grid emp-top">
+    <div id="faceSlot"></div><div id="todoSlot"></div><div id="commSlot"></div><div id="partySlot"></div><div id="phoneSlot"></div><div class="grid emp-top">
       <div id="clockSlot">${clockCardHtml(h.today, h.shift, h.site)}</div>
       <div class="panel"><h2>Quick actions</h2><div class="qa">
 ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New expense claim'], ['epay', 'Payslips'], ['eshift', 'My shifts'], ['etag', 'My ID card'], ['eask', 'Ask Wasl']]
@@ -1192,7 +1197,7 @@ ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New e
     <div class="panel" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">My requests</h2><button class="btn sm" data-go="ereq">New request</button></div>
       <div class="list" style="margin-top:6px">${h.requests.length ? h.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}</div></div>${statusPill(x.status)}</div>`).join('') : '<div class="empty">No requests yet.</div>'}</div></div>`);
     wireClockCard(h.today, () => views.ehome().catch(fail));
-    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true }); homeCard(document.getElementById('commSlot'));
+    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true }); homeCard(document.getElementById('commSlot')); todoCard(document.getElementById('todoSlot')); partyCard(document.getElementById('partySlot')); phoneCard(document.getElementById('phoneSlot'));
     document.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why)));
     document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
     document.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`)));
@@ -1262,7 +1267,7 @@ ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New e
     const estQ = currentEst()?._id ? `&establishmentId=${currentEst()._id}` : '';
     const d = await api(`/attendance?date=${date}${estQ}`);
     const c = d.counts;
-    const stateP = { in: pill('p-ok', 'On shift'), out: pill('p-n', 'Clocked out'), leave: pill('p-g', 'On leave'), absent: pill('p-bad', 'Not in') };
+    const stateP = { in: pill('p-ok', 'On shift'), out: pill('p-n', 'Clocked out'), leave: pill('p-g', 'On leave'), trip: pill('p-g', 'On a business trip'), absent: pill('p-bad', 'Not in') };
     V(`<div class="eyebrow">${esc(currentEst()?.name || '')}</div><h1>${esc(t('attendance'))}</h1>
     <p class="sub">Who is in, late or away. Check anyone who clocked in outside the site or without a location.</p>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px"><label class="lbl" for="attDate">Date</label><input id="attDate" type="date" value="${esc(date)}" class="btn" style="padding:7px 10px"></div>
@@ -1270,11 +1275,11 @@ ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New e
       <div class="panel stat"><div class="v">${c.in + c.out}<span style="font-size:24px;color:var(--muted)"> / ${c.total}</span></div><span class="lbl">Clocked in</span><div class="meter" style="margin-top:10px"><i style="width:${c.total ? ((c.in + c.out) / c.total) * 100 : 0}%"></i></div></div>
       <div class="panel stat"><div class="v warn">${c.late}</div><span class="lbl">Late arrivals</span></div>
       <div class="panel stat"><div class="v ${c.outside ? 'bad' : ''}">${c.outside}</div><span class="lbl">Outside the site</span></div>
-      <div class="panel stat"><div class="v">${c.leave}</div><span class="lbl">On approved leave</span><div class="d">${c.absent} not in yet</div></div>
+      <div class="panel stat"><div class="v">${c.leave}</div><span class="lbl">On approved leave</span><div class="d"><span>${c.absent} not in yet</span>${c.trip ? ` · <span>${c.trip} on a business trip</span>` : ''}</div></div>
     </div>
     <div class="panel tw" style="margin-top:16px"><table><thead><tr><th>Employee</th><th>Status</th><th>In</th><th>Out</th><th>Location</th><th>Flags</th><th></th></tr></thead><tbody>
     ${d.rows.map((x) => { const a = x.record; return `<tr><td><div style="display:flex;gap:10px;align-items:center"><span class="av">${esc(ini(x.employee.fullName))}</span><div>${esc(x.employee.fullName)}<div style="font-size:12px;color:var(--muted)">${esc(x.employee.department || '')} · ${esc(x.employee.employeeNo)}</div></div></div></td>
-      <td>${stateP[x.state]}${x.leaveType ? ` <span style="font-size:12px;color:var(--muted)">${esc(x.leaveType)}</span>` : ''}</td><td class="num">${fmtTime(a?.clockIn?.at)}</td><td class="num">${fmtTime(a?.clockOut?.at)}</td>
+      <td>${stateP[x.state]}${x.leaveType || x.trip ? ` <span style="font-size:12px;color:var(--muted)">${esc(x.leaveType || x.trip)}</span>` : ''}</td><td class="num">${fmtTime(a?.clockIn?.at)}</td><td class="num">${fmtTime(a?.clockOut?.at)}</td>
       <td style="font-size:13px">${a ? locCell(a) : ''}</td>
       <td>${a ? flagPills(a.flags) : ''}</td>
       <td style="white-space:nowrap">${a?.hasPhoto ? `<button class="btn sm" data-ph="${a._id}">Photo</button> ` : ''}${a && a.flags.some((f) => ['OUTSIDE_GEOFENCE', 'NO_GPS', 'LOW_GPS_ACCURACY'].includes(f.code)) && has('hr_admin', 'manager') ? `<button class="btn sm" data-ok="${a._id}">Approve</button>` : ''}</td></tr>`; }).join('')}
@@ -1308,10 +1313,12 @@ function sheetForm(title, inner, onSubmit, submitLabel = 'Save changes') {
   const sh = document.createElement('div'); sh.className = 'sheet';
   sh.innerHTML = `<form class="sheet-card panel wide" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">${esc(title)}</h2><button type="button" class="iconbtn" data-x aria-label="Close">${icon('M6 6l12 12M18 6L6 18', 18)}</button></div>${inner}<div class="err" data-err></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-x>Cancel</button><button class="btn pri" type="submit">${esc(submitLabel)}</button></div></form>`;
   document.body.appendChild(sh); translateTree(sh, L);
-  const close = () => sh.remove();
+  const close = () => { document.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', close); sh.remove(); };
+  let typed = false; const onKey = (e) => { if (!sh.isConnected) return close(); if (e.key === 'Escape' && !typed && document.body.lastElementChild === sh) close(); };
+  sh.addEventListener('input', () => { typed = true; }); document.addEventListener('keydown', onKey); window.addEventListener('hashchange', close);
   sh.querySelectorAll('[data-x]').forEach((b) => (b.onclick = close));
   sh.addEventListener('click', (e) => { if (e.target === sh) close(); });
-  sh.querySelector('form').onsubmit = async (e) => { e.preventDefault(); try { await onSubmit(sh); close(); } catch (err) { sh.querySelector('[data-err]').textContent = err.message; } };
+  sh.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const go = sh.querySelector('button[type=submit]'); if (go.disabled) return; go.disabled = true; try { await onSubmit(sh); close(); } catch (err) { const box = sh.querySelector('[data-err]'); box.textContent = err.message; translateTree(box, L); } finally { go.disabled = false; } };
   sh.querySelector('input,select,textarea')?.focus();
   return sh;
 }
@@ -1715,6 +1722,16 @@ async function awayView(self) {
 // ---- Applicant tracker (kanban with drag & drop) ----
 const STAGE_LABEL = { applied: 'Applied', screening: 'Screening', interviewed: 'Interviewed', offer: 'Made offer', hired: 'Hired', rejected: 'Not progressing' };
 const VISA_LABEL = { visit_visa: 'Visit visa', residence_on_notice: 'Residence visa (on notice)', golden_visa: 'Golden visa', uae_national: 'UAE national', outside_uae: 'Outside UAE', other: 'Other' };
+async function interviewSheet(a) {
+  const rows = await api(`/applicants/${a._id}/interviews`, { fresh: true }); const when = (d) => new Date(d).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }); const MODE = { onsite: 'At the office', video: 'Video call', phone: 'Phone call' };
+  const sh = sheetForm(`Interviews: ${a.name}`, `${rows.map((x) => `<div class="row"><div class="grow"><b>${esc(when(x.at))}</b><div class="xmuted"><span>${MODE[x.mode] || ''}</span> · <span>${esc(x.with || '')}</span>${x.invitedAt ? ' · <span>Invite sent</span>' : ''}</div></div><button type="button" class="btn sm" data-ics="${x._id}">Calendar file</button></div>`).join('')}<h3 class="wk-h">New interview</h3><div class="form">
+    <div class="field"><label class="lbl" for="i_at">Date and time (UAE)</label><input id="i_at" type="datetime-local" required></div><div class="field"><label class="lbl" for="i_min">Length</label><select id="i_min">${[30, 45, 60, 90].map((m) => `<option value="${m}" ${m === 45 ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></div>
+    <div class="field"><label class="lbl" for="i_with">Who will meet them?</label><input id="i_with" required maxlength="80" value="${esc(me.name)}"></div><div class="field"><label class="lbl" for="i_mode">How?</label><select id="i_mode">${Object.entries(MODE).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+    <div class="field" style="grid-column:1/-1"><label class="lbl" for="i_place">Address or video link (optional)</label><input id="i_place" maxlength="300"></div>${a.email ? `<label class="chkline" style="grid-column:1/-1"><input type="checkbox" id="i_send" checked> <span>Email the invite to the candidate</span></label>` : ''}</div>`, async (s) => {
+    const v = (k) => s.querySelector(k).value; const r = await api(`/applicants/${a._id}/interviews`, { method: 'POST', body: { at: new Date(`${v('#i_at')}:00+04:00`).toISOString(), minutes: Number(v('#i_min')), with: v('#i_with'), mode: v('#i_mode'), place: v('#i_place') || undefined, send: !!s.querySelector('#i_send')?.checked } });
+    toast(r.invited ? 'Saved. The invite was emailed.' : 'Saved. Open Interviews to get the calendar file.'); }, 'Save interview');
+  sh.querySelectorAll('[data-ics]').forEach((b) => (b.onclick = () => saveFile(`/applicants/${a._id}/interviews/${b.dataset.ics}/invite.ics`)));
+}
 async function atsView() {
   const list = await api('/applicants');
   const showRejected = ls.get('wasl_atsrej', '0') === '1';
@@ -1730,7 +1747,7 @@ async function atsView() {
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><b>${esc(a.name)}</b><small>${esc(a.email || '')}</small></div>
         ${can ? `<label class="sr" for="mv${a._id}">Move ${esc(a.name)}</label><select class="kmove" id="mv${a._id}" data-id="${a._id}">${['applied', 'screening', 'interviewed', 'offer', 'hired', 'rejected'].map((x) => `<option value="${x}" ${x === a.stage ? 'selected' : ''}>${esc(STAGE_LABEL[x])}</option>`).join('')}</select>` : ''}</div>
       <div class="ktags"><span class="tag t0">${esc(a.role || '')}</span>${deptTag(a.department)}${(a.tags || []).slice(0, 2).map((x) => `<span class="tag tg">${esc(x)}</span>`).join('')}</div>
-      <div class="kfoot"><span title="${esc(VISA_LABEL[a.visaStatus] || '')}">${esc(VISA_LABEL[a.visaStatus] || '')}</span><span class="stars" aria-label="Rating ${a.rating} of 5">${'★'.repeat(a.rating || 0)}<span>${'★'.repeat(5 - (a.rating || 0))}</span></span></div>
+      ${can && !['hired', 'rejected'].includes(a.stage) ? `<button class="linkbtn kint" data-int="${a._id}">Interviews</button>` : ''}<div class="kfoot"><span title="${esc(VISA_LABEL[a.visaStatus] || '')}">${esc(VISA_LABEL[a.visaStatus] || '')}</span><span class="stars" aria-label="Rating ${a.rating} of 5">${'★'.repeat(a.rating || 0)}<span>${'★'.repeat(5 - (a.rating || 0))}</span></span></div>
       ${a.expectedSalaryFils ? `<div class="kfoot"><span>Expects AED ${AED0(a.expectedSalaryFils)}</span><span>${esc(a.source || '')}</span></div>` : ''}
     </article>`).join('') || '<div class="kempty">Drop a card here</div>'}</div></section>`).join('')}</div>`);
   const move = async (id, stage) => {
@@ -1740,6 +1757,7 @@ async function atsView() {
     if (card && !REDUCE) { card.classList.add('leaving'); await new Promise((ok) => setTimeout(ok, 180)); }
     atsView().catch(fail);
   };
+  document.querySelectorAll('[data-int]').forEach((b) => (b.onclick = () => interviewSheet(list.find((a) => a._id === b.dataset.int)).catch(fail)));
   document.querySelectorAll('.kmove').forEach((s) => (s.onchange = () => move(s.dataset.id, s.value)));
   document.querySelectorAll('.kcard[draggable="true"]').forEach((c) => {
     c.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/plain', c.dataset.id); c.classList.add('dragging'); });
@@ -1854,11 +1872,12 @@ Object.assign(views, { away: () => awayView(false), eaway: () => awayView(true),
 const askWasl = (q) => { if (isStaffUser()) agent(q); else { pendingQuestion = q; if (cur === 'eask') views.eask(); else go('eask'); } };
 window.waslUpload = () => { const f = document.querySelector('#view #upForm')?.closest('details'); if (!f) return false; f.open = true; f.scrollIntoView({ block: 'center' }); };
 window.waslExplainLast = async () => { try { const l = (await api('/me/payslips')).find((x) => (x.type || 'regular') === 'regular'); if (l) explainSheet(l.runId); } catch (e) { fail(e); } };
-const SH = { ask: askWasl, openEmployee: (id) => openEmployee(id), translate: (el) => translateTree(el, L), toast, mods: () => mods(), get cur() { return cur; }, lang: () => L, esc, icon, ICONS, t, ini, me: () => me, api, has, go, sheetForm, isStaff: () => isStaffUser(), estName: () => currentEst()?.name, signOut, toggleLang: () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); }, rerender: () => shell() };
+const SH = { ask: askWasl, openEmployee: (id) => openEmployee(id), translate: (el) => translateTree(el, L), toast, mods: () => mods(), get cur() { return cur; }, lang: () => L, esc, icon, ICONS, t, ini, me: () => me, api, has, go, sheetForm, isStaff: () => isStaffUser(), estName: () => currentEst()?.name, signOut: () => Promise.race([phoneOff().catch(() => {}), new Promise((ok) => setTimeout(ok, 1500))]).then(signOut), toggleLang: () => { L = L === 'en' ? 'ar' : 'en'; localStorage.setItem('wasl_lang', L); shell(); }, rerender: () => shell() };
 const tenantId = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).tid; } catch { return ''; } };
 window.waslFace?.init({ api, toast, esc });
 const CTX = { views, ICONS, T, t, api, V, esc, AED, toast, fail, has, pill, sheetForm, icon, ini, fileToBase64, openFile, openPdf: openFile, kv, currentEst, go, lang: () => L, day: fmtDate, month: fmtMonth, range: fmtRange, ests: () => ESTS, tenantId, badges: () => loadBadges(SH), old: canon, takeQuestion: () => { const q = pendingQuestion; pendingQuestion = ''; return q; }, translate: (el) => translateTree(el, L) };
 installExt(CTX); installHub(CTX); installCommunity({ ...CTX, raw: rawApi, blobUrl, cur: () => cur, signedIn: () => !!token && !!document.getElementById('gnav') }); window.waslPulse = pulse;
+{ const X = { ...CTX, cur: () => cur }; installWork(X); installDesk(X); installGrowth(X); installPhone({ ...X, signedIn: () => !!token, staff: () => isStaffUser() }); }
 
 window.addEventListener('hashchange', () => { const m = canon(location.hash.slice(1)); if (token && mods().includes(m) && m !== cur) { cur = m; shell(); } });
 

@@ -1,18 +1,20 @@
 // Community: announcements, chat and acknowledgements. Everyone (HR included) reads and takes part through /me/community;
 // writing announcements, creating forms and seeing who signed is HR only, through /community.
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { Employee, Establishment, User, Notification } from '../../models/index.js';
-import { Announcement, ChatRoom, ChatMessage, ChatRead, Acknowledgement, AckSignature } from '../models.js';
+import { Announcement, ChatRoom, ChatMessage, ChatRead, Acknowledgement, AckSignature, HelpTicket } from '../models.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
-import { putFile, getFile } from '../../lib/storage.js';
 import { channels } from '../../lib/notify.js';
-import { scanUpload } from '../lib/platform.js';
 import { toCsv } from '../lib/payrollPlus.js';
 import { ackPdf } from '../lib/pdfDocs.js';
 import { REACTIONS, isFor, audienceQuery, audienceLabel, directKey, whyNotPost, preview, textHash, cleanStrokes } from '../lib/community.js';
+import { tellEmployee } from '../lib/tell.js';
+import { pushMessage } from '../lib/push.js';
+import { ask } from './desk.js';
 import { STILL_HERE, peopleFor, announce, askToSign, unsignedFor, loginsOf } from '../lib/communityJobs.js';
-import { z, fail, ymd, oid, decodeUpload, sealedPdf, sendPdf, sendCsv } from './_util.js';
+import { z, fail, ymd, oid, sealedPdf, sendPdf, sendCsv, Audience, checkAudience, Upload, store, fileInfo, sendFile } from './_util.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -24,26 +26,7 @@ const sendLimit = perPerson(40, 'You are sending very quickly. Wait a moment.');
 const liveLimit = perPerson(60, 'Refreshing too often. Wait a moment.');
 const meEmp = async (req) => { if (req._emp === undefined) req._emp = req.user.employeeId ? await Employee.findById(req.user.employeeId).select('fullName department establishmentId status').lean() : null; return req._emp; };
 
-const Audience = { audience: z.enum(['all', 'department', 'people']).default('all'), departments: z.array(z.string().max(80)).max(60).default([]), employeeIds: z.array(oid).max(2000).default([]) };
-const checkAudience = (b) => {
-  if (b.audience === 'department' && !b.departments.length) throw fail(400, 'Choose at least one team.');
-  if (b.audience === 'people' && !b.employeeIds.length) throw fail(400, 'Choose at least one person.');
-  if (b.audience !== 'department') b.departments = []; if (b.audience !== 'people') b.employeeIds = []; return b;
-};
 const reach = async (people) => { const logins = await loginsOf(); return { told: people.length, noLogin: people.filter((e) => !logins.has(String(e._id))).length }; };
-const Upload = z.object({ data: z.string(), name: z.string().max(160).default('file'), type: z.string().max(80).optional() }).optional().nullable();
-async function store(req, f) {
-  if (!f) return undefined;
-  const buffer = decodeUpload(f.data); const s = await scanUpload(buffer, f.type || undefined); if (!s.ok) throw fail(400, s.error);
-  return { ...(await putFile({ tenantId: req.user.tenantId, buffer, declaredType: s.type })), name: f.name.replace(/[\u0000-\u001f<>"\\/]/g, '_') };
-}
-const fileInfo = (f) => (f?.storageKey ? { name: f.name || 'File', type: f.contentType, size: f.size } : null);
-async function sendFile(req, res, f) {
-  if (!f?.storageKey) throw fail(404, 'There is no file here.');
-  const x = await getFile({ tenantId: req.user.tenantId, storageKey: f.storageKey }).catch(() => { throw fail(404, 'This file is no longer available.'); });
-  if (x.url) return res.json({ url: x.url }); res.setHeader('Content-Type', f.contentType); res.setHeader('Cache-Control', 'private, max-age=3600'); res.end(x.buffer);
-}
-
 // =============================================================== Announcements
 const live = (now = new Date()) => ({ publishedAt: { $ne: null, $lte: now }, removedAt: null });
 const findPost = async (req) => { const a = await Announcement.findOne({ _id: req.params.id, removedAt: null }); if (!a || (!isHr(req.user) && (a.publishedAt > new Date() || !isFor(a, await meEmp(req))))) throw fail(404, 'This announcement is no longer here.'); return a; };
@@ -127,17 +110,17 @@ const card = (u) => ({ userId: u._id, name: u.employeeId?.fullName || u.name, jo
 async function roomsFor(req) {
   const emp = await meEmp(req); const hr = isHr(req.user); const all = await everyoneRoom();
   const depts = hr ? (await Employee.distinct('department', STILL_HERE)).filter(Boolean).sort() : emp?.department ? [emp.department] : [];
-  const teams = (await ChatRoom.find({ key: { $in: depts.map((d) => `team:${d}`) } }).lean()); const directs = await ChatRoom.find({ kind: 'direct', memberIds: req.user.id }).sort({ lastAt: -1 }).limit(100).lean();
-  return { all, teams: depts.map((d) => teams.find((t) => t.department === d) || { key: `team:${d}`, kind: 'team', department: d }), directs };
+  const teams = (await ChatRoom.find({ key: { $in: depts.map((d) => `team:${d}`) } }).lean()); const directs = await ChatRoom.find({ kind: 'direct', memberIds: req.user.id }).sort({ lastAt: -1 }).limit(100).lean(); const groups = await ChatRoom.find({ kind: 'group', memberIds: req.user.id }).sort({ lastAt: -1 }).limit(60).lean();
+  return { all, teams: depts.map((d) => teams.find((t) => t.department === d) || { key: `team:${d}`, kind: 'team', department: d }), directs, groups };
 }
-/** The room, if this person belongs in it. HR is in every team room; a private chat opens only for its two people, never for HR. */
+/** The room, if this person belongs in it. HR is in every team room; a private chat or a group opens only for the people in it, never for HR from outside. */
 async function openRoom(req, id) {
   const x = await ChatRoom.findById(id).lean(); const emp = await meEmp(req);
-  const ok = x && (x.kind === 'all' || (x.kind === 'team' && (isHr(req.user) || emp?.department === x.department)) || (x.kind === 'direct' && x.memberIds.some((m) => same(m, req.user.id))));
+  const ok = x && (x.kind === 'all' || (x.kind === 'team' && (isHr(req.user) || emp?.department === x.department)) || (['direct', 'group'].includes(x.kind) && x.memberIds.some((m) => same(m, req.user.id))));
   if (!ok) throw fail(404, 'This chat is not available to you.'); return x;
 }
 async function blocked(req, x) {
-  if (x.kind === 'team') return null; if (x.kind === 'all') return whyNotPost(x, { isHr: isHr(req.user) });
+  if (x.kind === 'team' || x.kind === 'group') return null; if (x.kind === 'all') return whyNotPost(x, { isHr: isHr(req.user) });
   const other = (await usersById(x.memberIds.filter((m) => !same(m, req.user.id)))).values().next().value; if (!other || !card(other).here) return 'This person has left the company.';
   return whyNotPost(x, { isHr: isHr(req.user), otherIsHr: isHr(other), staffDirect: (await everyoneRoom()).staffDirect });
 }
@@ -147,9 +130,9 @@ async function unreadIn(req, list) {
   return out;
 }
 async function roomList(req) {
-  const { all, teams, directs } = await roomsFor(req); const unread = await unreadIn(req, [all, ...teams, ...directs]); const who = await usersById(directs.flatMap((x) => x.memberIds.filter((m) => !same(m, req.user.id))));
+  const { all, teams, directs, groups } = await roomsFor(req); const unread = await unreadIn(req, [all, ...teams, ...groups, ...directs]); const who = await usersById(directs.flatMap((x) => x.memberIds.filter((m) => !same(m, req.user.id))));
   const base = (x) => ({ _id: x._id, key: x.key, kind: x.kind, lastAt: x.lastAt, last: x.lastText ? `${same(x.lastUserId, req.user.id) ? 'You' : (x.lastBy || '').split(' ')[0]}: ${x.lastText}` : '', unread: unread[x._id] || 0 });
-  return { all: { ...base(all), readOnly: all.postPolicy === 'hr' && !isHr(req.user), postPolicy: all.postPolicy, staffDirect: all.staffDirect }, teams: teams.map((x) => ({ ...base(x), name: x.department })), directs: directs.map((x) => { const o = who.get(String(x.memberIds.find((m) => !same(m, req.user.id)))); return { ...base(x), ...(o ? card(o) : { name: 'Former colleague', here: false }) }; }) };
+  return { all: { ...base(all), readOnly: all.postPolicy === 'hr' && !isHr(req.user), postPolicy: all.postPolicy, staffDirect: all.staffDirect }, teams: teams.map((x) => ({ ...base(x), name: x.department })), groups: groups.map((x) => ({ ...base(x), name: x.name, members: x.memberIds.length, owner: same(x.ownerId, req.user.id) })), directs: directs.map((x) => { const o = who.get(String(x.memberIds.find((m) => !same(m, req.user.id)))); return { ...base(x), ...(o ? card(o) : { name: 'Former colleague', here: false }) }; }) };
 }
 const showMsg = (m, me) => (m.removedAt ? { _id: m._id, at: m.createdAt, removed: true, name: m.name, mine: same(m.userId, me) } : { _id: m._id, at: m.createdAt, name: m.name, userId: m.userId, mine: same(m.userId, me), text: m.text, file: fileInfo(m.file), replyTo: m.replyTo?.id ? m.replyTo : null });
 const seenTimes = async (x, me) => (await ChatRead.find({ roomId: x._id, userId: { $ne: me } }).select('at').lean()).map((s) => s.at).sort((a, b) => a - b);
@@ -158,7 +141,7 @@ const markRead = async (roomId, userId) => { const at = new Date(); const u = aw
 const counts = async (req, rooms) => {
   const emp = await meEmp(req); const list = rooms || (await roomList(req));
   const [posts, forms, done] = await Promise.all([Announcement.countDocuments({ $and: [live(), audienceQuery(emp), { readBy: { $ne: req.user.id } }] }), emp ? Acknowledgement.find({ $and: [{ status: 'open' }, audienceQuery(emp)] }).select('_id').lean() : [], emp ? AckSignature.find({ employeeId: emp._id }).select('ackId').lean() : []]);
-  const signed = new Set(done.map((s) => String(s.ackId))); const chat = [list.all, ...list.teams, ...list.directs].reduce((n, x) => n + x.unread, 0); const acks = forms.filter((f) => !signed.has(String(f._id))).length;
+  const signed = new Set(done.map((s) => String(s.ackId))); const chat = [list.all, ...list.teams, ...list.groups, ...list.directs].reduce((n, x) => n + x.unread, 0); const acks = forms.filter((f) => !signed.has(String(f._id))).length;
   return { posts, chat, acks, total: posts + chat + acks };
 };
 r.get('/me/community/rooms', ah(async (req, res) => res.json(await roomList(req))));
@@ -190,7 +173,7 @@ r.post('/me/community/rooms/:id/messages', sendLimit, ah(async (req, res) => {
   const x = await openRoom(req, req.params.id); const why = await blocked(req, x); if (why) throw fail(403, why);
   const to = b.replyTo ? await ChatMessage.findOne({ _id: b.replyTo, roomId: x._id, removedAt: null }).lean() : null; const name = (await meEmp(req))?.fullName || req.user.name;
   const m = await ChatMessage.create({ roomId: x._id, userId: req.user.id, name, text: b.text, file: await store(req, b.file), replyTo: to ? { id: to._id, name: to.name, text: preview(to) } : undefined });
-  await ChatRoom.updateOne({ _id: x._id }, { $set: { lastAt: m.createdAt, lastText: preview(m), lastBy: name, lastUserId: req.user.id } }); await markRead(x._id, req.user.id); res.status(201).json(showMsg(m.toObject(), req.user.id));
+  await ChatRoom.updateOne({ _id: x._id }, { $set: { lastAt: m.createdAt, lastText: preview(m), lastBy: name, lastUserId: req.user.id } }); await markRead(x._id, req.user.id); if (x.kind === 'direct' || x.kind === 'group') pushMessage(x.memberIds.filter((id) => !same(id, req.user.id)), name, x.kind === 'group' ? x.name : ''); res.status(201).json(showMsg(m.toObject(), req.user.id));
 }));
 r.get('/me/community/messages/:id/file', ah(async (req, res) => { const m = await ChatMessage.findOne({ _id: req.params.id, removedAt: null }).lean(); if (!m) throw fail(404, 'This message was removed.'); await openRoom(req, m.roomId); await sendFile(req, res, m.file); }));
 r.delete('/me/community/messages/:id', ah(async (req, res) => {
@@ -203,6 +186,25 @@ r.delete('/me/community/messages/:id', ah(async (req, res) => {
 r.post('/me/community/messages/:id/report', ah(async (req, res) => {
   const m = await ChatMessage.findOne({ _id: req.params.id, removedAt: null }).lean(); if (!m) throw fail(404, 'This message was already removed.'); await openRoom(req, m.roomId); if (same(m.userId, req.user.id)) throw fail(400, 'This is your own message.');
   const key = `report:${m._id}:${req.user.id}`; if (!(await Notification.exists({ dedupeKey: key }))) await Notification.create({ audience: 'hr', severity: 'warn', title: `${req.user.name} reported a message`, body: `${m.name} wrote: “${preview(m)}”`, link: '#chat', dedupeKey: key }); await audit(req, 'community.message.report', 'ChatMessage', m._id, null, { by: m.name }); res.json({ ok: true });
+}));
+// ---------------- Groups people make themselves
+const GroupBody = z.object({ name: z.string().trim().min(2).max(60), userIds: z.array(oid).max(200) });
+const mayGroup = async (req) => { if (!isHr(req.user) && !req.user.roles.includes('manager') && !(await everyoneRoom()).staffDirect) throw fail(403, 'HR has turned off chats between colleagues.'); };
+const realPeople = async (ids) => [...(await usersById(ids)).values()].map(card).filter((u) => u.here).map((u) => String(u.userId));
+const groupFor = async (req, own) => { const x = await ChatRoom.findOne({ _id: req.params.id, kind: 'group', memberIds: req.user.id }); if (!x) throw fail(404, 'This group is not available to you.'); if (own && !same(x.ownerId, req.user.id)) throw fail(403, 'Only the person who made the group can change it.'); return x; };
+const say = async (x, req, text) => { const name = (await meEmp(req))?.fullName || req.user.name; const m = await ChatMessage.create({ roomId: x._id, userId: req.user.id, name, text }); await ChatRoom.updateOne({ _id: x._id }, { $set: { lastAt: m.createdAt, lastText: text, lastBy: name, lastUserId: req.user.id } }); };
+r.post('/me/community/groups', sendLimit, ah(async (req, res) => {
+  const b = GroupBody.parse(req.body); await mayGroup(req); const others = (await realPeople(b.userIds)).filter((id) => !same(id, req.user.id)); if (!others.length) throw fail(400, 'Choose at least one person.'); const x = await ChatRoom.create({ key: `group:${randomUUID()}`, kind: 'group', name: b.name, ownerId: req.user.id, memberIds: [...new Set([String(req.user.id), ...others])] });
+  await say(x, req, `made the group “${b.name}”`); await markRead(x._id, req.user.id); await audit(req, 'community.group.create', 'ChatRoom', x._id, null, { name: b.name, members: x.memberIds.length }); res.status(201).json({ _id: x._id });
+}));
+r.get('/me/community/groups/:id', ah(async (req, res) => { const x = await groupFor(req); const people = [...(await usersById(x.memberIds)).values()].map(card); res.json({ _id: x._id, name: x.name, owner: same(x.ownerId, req.user.id), members: people.map((u) => ({ userId: u.userId, name: u.name, jobTitle: u.jobTitle, owner: same(u.userId, x.ownerId) })) }); }));
+r.put('/me/community/groups/:id', ah(async (req, res) => { const b = GroupBody.parse(req.body); const x = await groupFor(req, true); x.name = b.name; x.memberIds = [...new Set([String(req.user.id), ...(await realPeople(b.userIds))])]; if (x.memberIds.length < 2) throw fail(400, 'A group needs at least two people.'); await x.save(); await audit(req, 'community.group.update', 'ChatRoom', x._id, null, { name: b.name, members: x.memberIds.length }); res.json({ ok: true }); }));
+r.post('/me/community/groups/:id/leave', ah(async (req, res) => { const x = await groupFor(req); await say(x, req, 'left the group'); x.memberIds = x.memberIds.filter((m) => !same(m, req.user.id)); if (same(x.ownerId, req.user.id)) x.ownerId = x.memberIds[0]; await x.save(); res.json({ ok: true }); }));
+/** HR turns something a person wrote in chat into a tracked question on the helpdesk. */
+r.post('/community/messages/:id/ticket', HR, ah(async (req, res) => {
+  const b = z.object({ topicId: oid.optional() }).parse(req.body); const m = await ChatMessage.findOne({ _id: req.params.id, removedAt: null }).lean(); if (!m) throw fail(404, 'This message was removed.'); await openRoom(req, m.roomId); const u = await User.findById(m.userId).select('employeeId').lean(); if (!u?.employeeId) throw fail(400, 'This person has no employee record.');
+  if (await HelpTicket.exists({ source: `chat:${m._id}` })) throw fail(409, 'This message is already on the helpdesk.'); const text = m.text || m.file?.name || 'File'; const t = await ask(req, { employeeId: u.employeeId, topicId: b.topicId, subject: text.replace(/\s+/g, ' ').slice(0, 100).padEnd(3, '.'), text, file: m.file?.storageKey ? m.file : undefined, source: `chat:${m._id}`, from: { userId: m.userId, name: m.name } });
+  await tellEmployee(u.employeeId, { title: 'HR is tracking your question', body: `${t.reference} · you can follow it in Help.`, link: '#help' }); res.status(201).json({ reference: t.reference });
 }));
 r.patch('/community/chat', HR, ah(async (req, res) => { const b = z.object({ postPolicy: z.enum(['everyone', 'hr']).optional(), staffDirect: z.boolean().optional() }).parse(req.body); const x = await everyoneRoom(); await ChatRoom.updateOne({ _id: x._id }, { $set: b }); await audit(req, 'community.chat.settings', 'ChatRoom', x._id, { postPolicy: x.postPolicy, staffDirect: x.staffDirect }, b); res.json({ ok: true }); }));
 

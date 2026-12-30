@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { toFils } from '../../lib/money.js';
 import { SealedDocument, Webhook, WebhookDelivery } from '../models.js';
-import { newSealCode } from '../lib/platform.js';
+import { putFile, getFile } from '../../lib/storage.js';
+import { newSealCode, scanUpload } from '../lib/platform.js';
 import { enqueue } from '../lib/queue.js';
 
 export { z };
@@ -60,4 +61,26 @@ export async function emitEvent(event, data, eventId = `${event}:${Date.now()}:$
       await enqueue('webhook.deliver', { deliveryId: String(d._id) }, { idempotencyKey: `wh:${d._id}`, maxAttempts: 8 });
     } catch (e) { if (e?.code !== 11000) throw e; }
   }
+}
+
+// ---------- who something is for (announcements, forms, courses) ----------
+export const Audience = { audience: z.enum(['all', 'department', 'people']).default('all'), departments: z.array(z.string().max(80)).max(60).default([]), employeeIds: z.array(oid).max(2000).default([]) };
+export const checkAudience = (b) => {
+  if (b.audience === 'department' && !b.departments.length) throw fail(400, 'Choose at least one team.');
+  if (b.audience === 'people' && !b.employeeIds.length) throw fail(400, 'Choose at least one person.');
+  if (b.audience !== 'department') b.departments = []; if (b.audience !== 'people') b.employeeIds = []; return b;
+};
+
+// ---------- files people attach ----------
+export const Upload = z.object({ data: z.string(), name: z.string().max(160).default('file'), type: z.string().max(80).optional() }).optional().nullable();
+export async function store(req, f) {
+  if (!f) return undefined;
+  const buffer = decodeUpload(f.data); const s = await scanUpload(buffer, f.type || undefined); if (!s.ok) throw fail(400, s.error);
+  return { ...(await putFile({ tenantId: req.user.tenantId, buffer, declaredType: s.type })), name: f.name.replace(/[\u0000-\u001f<>"\\/]/g, '_') };
+}
+export const fileInfo = (f) => (f?.storageKey ? { name: f.name || 'File', type: f.contentType, size: f.size } : null);
+export async function sendFile(req, res, f) {
+  if (!f?.storageKey) throw fail(404, 'There is no file here.');
+  const x = await getFile({ tenantId: req.user.tenantId, storageKey: f.storageKey }).catch(() => { throw fail(404, 'This file is no longer available.'); });
+  if (x.url) return res.json({ url: x.url }); res.setHeader('Content-Type', f.contentType); res.setHeader('Cache-Control', 'private, max-age=3600'); res.end(x.buffer);
 }

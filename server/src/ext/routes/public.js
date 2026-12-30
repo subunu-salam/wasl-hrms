@@ -17,6 +17,7 @@ import { Establishment } from '../../models/index.js';
 import { verifyMeta, verifySlack, deviceSignature, scanUpload } from '../lib/platform.js';
 import { parseCv, matchScore, transcribe } from '../lib/agents.js';
 import { offerPdf } from '../lib/pdfDocs.js';
+import { jobsXml } from '../lib/workRules.js';
 import { pkcePair, authorizeUrl, exchangeCode, verifyIdToken } from '../lib/oidc.js';
 import { applyDevicePunch } from './time.js';
 import { handleCopilot } from './ai.js';
@@ -52,6 +53,11 @@ r.get('/careers/:tenantId', ah(async (req, res) => {
   const t = await tenantOr404(req.params.tenantId);
   const jobs = await asTenant(t._id, () => JobRequisition.find({ status: 'open' }).select('title department location employmentType description requirements publicSlug publishedAt').sort({ publishedAt: -1 }).lean());
   res.json({ company: t.name, jobs });
+}));
+/** Open jobs as a feed that job sites can read from a link. */
+r.get('/careers/:tenantId/jobs.xml', ah(async (req, res) => {
+  const t = await tenantOr404(req.params.tenantId); const jobs = await asTenant(t._id, () => JobRequisition.find({ status: 'open' }).select('title department location employmentType description requirements publishedAt').sort({ publishedAt: -1 }).lean());
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8'); res.end(jobsXml(t.name, jobs, (j) => `${publicBase(req)}/careers.html#${t._id}/${j._id}`));
 }));
 r.post('/careers/:tenantId/:reqId/apply', rateLimit({ windowMs: 60 * 60 * 1000, max: 10, message: { error: 'Too many applications from this connection. Try later.' } }), ah(async (req, res) => {
   const t = await tenantOr404(req.params.tenantId);

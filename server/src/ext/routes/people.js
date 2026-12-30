@@ -3,11 +3,12 @@
 import { Router } from 'express';
 import { Employee, Establishment, Notification } from '../../models/index.js';
 import { teamIds, teamFilter, assertTeam } from '../../lib/scope.js';
+import { assertCanDecide, options } from '../lib/standins.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { putFile, getFile } from '../../lib/storage.js';
 import { aiEnabled, ocrReceipt } from '../../lib/ai.js';
 import { toFils } from '../../lib/money.js';
-import { ExpenseClaim, InsurancePolicy, InsuranceMember, BenefitRequest, Perk, Dependent, CompanyAsset, AssetRequest, ImmigrationCase } from '../models.js';
+import { Trip, ExpenseClaim, InsurancePolicy, InsuranceMember, BenefitRequest, Perk, Dependent, CompanyAsset, AssetRequest, ImmigrationCase } from '../models.js';
 import { scanUpload } from '../lib/platform.js';
 import { onboardingSteps } from '../lib/agents.js';
 import { z, fail, money, ymd, oid, decodeUpload, emitEvent } from './_util.js';
@@ -29,8 +30,9 @@ r.post('/me/expenses/scan', ah(async (req, res) => {
   res.json({ suggested: x, note: 'Check these values before submitting; you are responsible for the claim.' });
 }));
 r.post('/me/expenses', ah(async (req, res) => {
-  const b = z.object({ category: z.enum(CATEGORIES), merchant: z.string().min(2).max(120), trn: z.string().regex(/^\d{15}$/, 'TRN has 15 digits').optional().or(z.literal('')), receiptDate: ymd, description: z.string().max(300).optional(), total: money, vat: money.default(0), file: z.string().optional(), contentType: z.string().optional(), ocr: z.any().optional() }).parse(req.body);
+  const b = z.object({ category: z.enum(CATEGORIES), merchant: z.string().min(2).max(120), trn: z.string().regex(/^\d{15}$/, 'TRN has 15 digits').optional().or(z.literal('')), receiptDate: ymd, description: z.string().max(300).optional(), total: money, vat: money.default(0), file: z.string().optional(), contentType: z.string().optional(), ocr: z.any().optional(), tripId: oid.optional() }).parse(req.body);
   if (b.total <= 0) throw fail(400, 'Total must be more than zero.');
+  if (b.tripId && !(await Trip.exists({ _id: b.tripId, employeeId: req.user.employeeId, status: 'approved' }))) throw fail(400, 'You can add receipts to a trip once it is approved.');
   if (b.vat > Math.round(b.total * 0.05 / 1.05) + 2) throw fail(400, 'VAT is more than 5% of the total; please check the receipt.');
   if (b.receiptDate > new Date().toISOString().slice(0, 10)) throw fail(400, 'Receipt date is in the future.');
   let receipt;
@@ -41,7 +43,7 @@ r.post('/me/expenses', ah(async (req, res) => {
   if (receipt?.sha256 && (await ExpenseClaim.exists({ 'receipt.sha256': receipt.sha256, status: { $ne: 'rejected' } }))) flags.push('SAME_RECEIPT_FILE');
   if (Date.now() - Date.parse(b.receiptDate) > 90 * 864e5) flags.push('OLDER_THAN_90_DAYS');
   if (!receipt) flags.push('NO_RECEIPT');
-  const c = await ExpenseClaim.create({ employeeId: req.user.employeeId, category: b.category, merchant: b.merchant, trn: b.trn || undefined, receiptDate: b.receiptDate, description: b.description, totalFils: b.total, vatFils: b.vat, receipt, ocr: b.ocr, flags, duplicateOf });
+  const c = await ExpenseClaim.create({ employeeId: req.user.employeeId, category: b.category, merchant: b.merchant, trn: b.trn || undefined, receiptDate: b.receiptDate, description: b.description, totalFils: b.total, vatFils: b.vat, receipt, ocr: b.ocr, flags, duplicateOf, tripId: b.tripId });
   await Notification.create({ audience: 'manager', title: 'Expense claim to approve', body: `${b.merchant} · AED ${(b.total / 100).toFixed(2)}`, link: '#approvals' }).catch(() => {});
   await audit(req, 'expense.submit', 'ExpenseClaim', c._id, null, { totalFils: b.total, flags }); res.status(201).json(c);
 }));
@@ -58,7 +60,7 @@ r.post('/expenses/:id/decision', requireRole('hr_admin', 'manager', 'payroll_mak
   const b = z.object({ decision: z.enum(['approve', 'reject']), note: z.string().max(300).optional() }).parse(req.body);
   const c = await ExpenseClaim.findById(req.params.id); if (!c) throw fail(404, 'Claim not found');
   if (String(c.employeeId) === String(req.user.employeeId)) throw fail(403, 'You cannot approve your own claim.');
-  await assertTeam(req, c.employeeId);
+  await assertCanDecide(req, c.employeeId);
   const finance = req.user.roles.some((x) => ['hr_admin', 'payroll_maker', 'payroll_checker', 'owner'].includes(x));
   if (c.status === 'submitted') {
     c.approvals.push({ level: 1, role: finance ? 'finance' : 'manager', by: req.user.id, decision: b.decision, note: b.note, at: new Date() });
@@ -66,6 +68,7 @@ r.post('/expenses/:id/decision', requireRole('hr_admin', 'manager', 'payroll_mak
   } else if (c.status === 'manager_approved') {
     if (!finance) throw fail(403, 'HR/finance gives the second approval.');
     if (c.approvals.some((a) => String(a.by) === req.user.id)) throw fail(403, 'A different person must give the second approval.');
+    const { claimFils } = await options(); if (b.decision === 'approve' && claimFils != null && c.totalFils > claimFils && !req.user.roles.some((x) => ['payroll_checker', 'owner'].includes(x))) throw fail(403, `Claims above AED ${(claimFils / 100).toLocaleString('en-AE')} need the payroll approver.`);
     c.approvals.push({ level: 2, role: 'finance', by: req.user.id, decision: b.decision, note: b.note, at: new Date() });
     c.status = b.decision === 'reject' ? 'rejected' : 'approved';
   } else throw fail(409, `Claim is already ${c.status.replace(/_/g, ' ')}.`);
