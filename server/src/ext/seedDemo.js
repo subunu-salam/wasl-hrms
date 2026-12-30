@@ -148,7 +148,10 @@ export async function seedExtDemo() {
     { title: 'Town hall: plans for next year', titleAr: 'لقاء عام: خطط العام القادم', kind: 'townhall', body: 'Join the CEO in the Al Quoz warehouse canteen. Lunch provided. Remote staff can join on Teams.', eventAt: d(5), pinned: true, publishedAt: d(-1), publishedBy: admin?._id },
     { title: 'New: request letters and expenses in the app', kind: 'news', body: 'Salary certificates are now issued instantly as signed PDFs, and you can snap receipts for expenses.', publishedAt: d(-3), publishedBy: admin?._id },
     { title: 'Updated leave policy for Hajj', kind: 'policy', body: 'Hajj leave can now be requested 60 days in advance.', publishedAt: d(-9), publishedBy: admin?._id },
-  ]);
+    { title: 'Lunch for National Day: what should we order?', titleAr: 'غداء اليوم الوطني: ماذا نطلب؟', kind: 'celebration', body: 'We are planning lunch for everyone on site. Pick one and we will order the winner.', publishedAt: d(-2), publishedBy: admin?._id, poll: { question: 'Your choice', options: [{ id: 'o1', text: 'Biryani' }, { id: 'o2', text: 'Mixed grill' }, { id: 'o3', text: 'Shawarma bar' }], votes: [{ userId: checker?._id, option: 'o1' }, { userId: admin?._id, option: 'o2' }] }, reactions: [{ userId: checker?._id, emoji: '🎉' }] },
+    { title: 'Forklift bay closed on Thursday', kind: 'news', urgent: true, body: 'Bay 3 is closed from 8:00 to 14:00 for repairs. Please use bay 5.', audience: 'department', departments: [ahmed.department], publishedAt: d(-0.2), publishedBy: admin?._id },
+  ].map((x) => ({ ...x, publishedByName: admin?.name, notifiedAt: new Date(), readBy: [admin?._id].filter(Boolean) })));
+  await seedCommunity({ admin, checker, emps, ahmed, grace, d });
   const sv = await X.Survey.create({ title: `Quarterly eNPS · ${new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`, kind: 'enps', status: 'open', opensAt: d(-6), closesAt: d(8), minGroupSize: 3, questions: [{ id: 'q1', text: 'How likely are you to recommend Al Noor as a place to work? (0–10)', type: 'scale10' }, { id: 'q2', text: 'What is one thing we should improve?', type: 'text' }] });
   const comments = ['More predictable shift rosters please', 'Great team spirit in logistics', 'AC in the warehouse needs fixing', 'Faster reimbursement for fuel', 'Loved the new clock-in app', '', 'Career growth path for drivers', ''];
   await X.SurveyResponse.insertMany(emps.filter((e) => String(e._id) !== String(ahmed._id)).slice(0, 14).map((e, i) => ({ surveyId: sv._id, respondentHash: respondentHash(config.jwtSecret, String(sv._id), String(e._id)), department: e.department, answers: { q1: [9, 10, 8, 7, 9, 6, 10, 9, 5, 8, 9, 10, 7, 9][i], ...(comments[i % comments.length] ? { q2: comments[i % comments.length] } : {}) } })));
@@ -163,4 +166,25 @@ export async function seedExtDemo() {
   await X.RuleVersion.create({ packId: 'UAE-MAINLAND', version: `${new Date().getUTCFullYear() + 1}.1`, effectiveFrom: `${new Date().getUTCFullYear() + 1}-01-01`, overrides: { gratuity: { dailyWageDivisor: 360 } }, sourceRef: 'Counsel memo (draft) — confirm divisor', changeNote: 'Align daily wage divisor with company policy', testCases: [{ name: 'divisor', input: { path: 'gratuity.dailyWageDivisor' }, expect: { value: 360 } }], status: 'draft', createdBy: admin?._id });
   await X.CopilotMessage.insertMany([{ employeeId: ahmed._id, channel: 'app', lang: 'en', text: 'How many leave days do I have?', intent: 'leave_balance', reply: 'You have 18 annual leave days and 15 full-pay sick days left.', createdAt: d(-1) }, { employeeId: ahmed._id, channel: 'whatsapp', lang: 'hi', text: 'मुझे सैलरी सर्टिफिकेट चाहिए', intent: 'letter', reply: 'आपका प्रमाणपत्र तैयार है। My requests से डाउनलोड करें।', createdAt: d(-4) }]);
   return { ok: true, employees: emps.length, period: addMonths(ym(0), 0) };
+}
+
+/** Chats and acknowledgement forms for the demo company. */
+async function seedCommunity({ admin, checker, emps, ahmed, grace, d }) {
+  const users = Object.fromEntries((await User.find({ employeeId: { $in: [ahmed._id, grace._id] } }).select('employeeId').lean()).map((u) => [String(u.employeeId), u])); const A = users[ahmed._id], G = users[grace._id]; if (!admin || !A || !G) return;
+  const N = { [admin._id]: admin.name, [A._id]: ahmed.fullName, [G._id]: grace.fullName, [checker?._id]: checker?.name };
+  const talk = async (key, extra, lines) => {
+    const room = await X.ChatRoom.create({ key, ...extra }); const at = (i) => new Date(Date.now() - (lines.length - i) * 17 * 60000);
+    for (const [i, [who, text]] of lines.entries()) await X.ChatMessage.create({ roomId: room._id, userId: who, name: N[who], text, createdAt: at(i) }); const last = lines.at(-1); await X.ChatRoom.updateOne({ _id: room._id }, { $set: { lastAt: at(lines.length - 1), lastText: last[1].slice(0, 90), lastBy: N[last[0]], lastUserId: last[0] } });
+    for (const w of new Set(lines.map((l) => String(l[0])))) await X.ChatRead.create({ roomId: room._id, userId: w, at: at(lines.map((l) => String(l[0])).lastIndexOf(w)) });
+  };
+  await talk('all', { kind: 'all' }, [[admin._id, 'Good morning everyone. The Al Quoz canteen reopens today at 12:30.'], [G._id, 'Great news, thank you!'], ...(checker ? [[checker._id, 'December payslips will be ready on the 30th.']] : []), [A._id, 'Is the shuttle running from the labour camp on Friday?'], [admin._id, 'Yes, 7:00 and 15:00 as usual.']]);
+  await talk(`team:${ahmed.department}`, { kind: 'team', department: ahmed.department }, [[A._id, 'Van 4 is back from service.'], [admin._id, 'Thanks Ahmed. Please log the kilometres before the first run.']]);
+  await talk(`direct:${[String(admin._id), String(A._id)].sort().join(':')}`, { kind: 'direct', memberIds: [admin._id, A._id] }, [[A._id, 'Hi, my new visa page is ready. Where do I send it?'], [admin._id, 'Hi Ahmed. Attach a photo here and I will add it to your file.']]);
+  const { textHash } = await import('./lib/community.js'); const day = (n) => d(n).toISOString().slice(0, 10);
+  const form = async (f, n, extra = {}) => {
+    const a = await X.Acknowledgement.create({ ...f, textHash: textHash(f), createdBy: admin._id, createdByName: admin.name, ...extra }); const pool = emps.filter((e) => String(e._id) !== String(ahmed._id) && (f.audience !== 'department' || f.departments.includes(e.department))).slice(0, n);
+    await X.AckSignature.insertMany(pool.map((e, i) => ({ ackId: a._id, employeeId: e._id, name: e.fullName, mode: f.mode === 'sign' ? 'typed' : 'tick', typedName: f.mode === 'sign' ? e.fullName : undefined, textHash: a.textHash, at: d(-1 - (i % 3)) })));
+  };
+  await form({ title: 'Heat safety rules', titleAr: 'قواعد السلامة من الحر', mode: 'tick', audience: 'all', dueDate: day(4), body: 'From June to September, no outdoor work between 12:30 and 15:00.\n\nDrink water every 20 minutes and use the cooled rest area. Tell your supervisor at once if you or a colleague feels dizzy.', bodyAr: 'من يونيو إلى سبتمبر، لا عمل في الخارج بين 12:30 و15:00.\n\nاشرب الماء كل 20 دقيقة واستخدم منطقة الراحة المبردة. أخبر مشرفك فوراً إذا شعرت أنت أو زميلك بالدوار.' }, 24);
+  await form({ title: 'Company vehicle agreement', mode: 'sign', audience: 'department', departments: [ahmed.department], dueDate: day(2), body: 'I will use the company vehicle for work only, check it before each trip and report any damage the same day.\n\nTraffic fines caused by my driving are my responsibility, as set out in the vehicle policy.' }, 3);
 }

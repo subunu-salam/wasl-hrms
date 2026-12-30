@@ -9,6 +9,9 @@ const Id = Schema.Types.ObjectId;
 const fils = { type: Number, default: 0, validate: { validator: Number.isInteger, message: 'Money must be integer fils' } };
 const ymd = { type: String, match: /^\d{4}-\d{2}-\d{2}$/ };
 const period = { type: String, match: /^\d{4}-\d{2}$/ };
+// Who a post or form is for. One shape for announcements and acknowledgements (see lib/community.js).
+const audience = { audience: { type: String, enum: ['all', 'department', 'establishment', 'people'], default: 'all' }, departments: [String], employeeIds: [Id] };
+const storedFile = { storageKey: String, contentType: String, size: Number, sha256: String, name: String };
 const tenantModel = (name, schema, indexes = []) => {
   schema.plugin(tenantPlugin);
   for (const ix of indexes) schema.index(...ix);
@@ -279,10 +282,42 @@ export const Recognition = tenantModel('Recognition', new Schema({
 
 export const Announcement = tenantModel('Announcement', new Schema({
   title: { type: String, required: true }, titleAr: String, body: String, bodyAr: String,
-  kind: { type: String, enum: ['news', 'townhall', 'policy', 'event'], default: 'news' },
-  eventAt: Date, link: String, audience: { type: String, enum: ['all', 'department', 'establishment'], default: 'all' }, department: String, establishmentId: Id,
-  pinned: Boolean, readBy: [Id], publishedBy: Id, publishedAt: Date,
-}, { timestamps: true }));
+  kind: { type: String, enum: ['news', 'townhall', 'policy', 'event', 'celebration'], default: 'news' },
+  eventAt: Date, link: String, ...audience, department: String, establishmentId: Id,
+  pinned: Boolean, urgent: Boolean, readBy: [Id], publishedBy: Id, publishedByName: String, publishedAt: Date, notifiedAt: Date, removedAt: Date, // publishedAt in the future = scheduled
+  file: storedFile, allowComments: { type: Boolean, default: true },
+  reactions: [{ userId: Id, emoji: String }],
+  comments: [{ userId: Id, name: String, text: { type: String, maxlength: 1000 }, at: Date }],
+  poll: { question: String, options: [{ id: String, text: String }], votes: [{ userId: Id, option: String }] },
+}, { timestamps: true }), [[{ tenantId: 1, publishedAt: -1 }]]);
+
+// ======================= Community: chat and acknowledgements =======================
+export const ChatRoom = tenantModel('ChatRoom', new Schema({
+  key: { type: String, required: true }, // all | team:<department> | direct:<userId>:<userId>
+  kind: { type: String, enum: ['all', 'team', 'direct'], required: true }, department: String, memberIds: [Id],
+  lastAt: Date, lastText: String, lastBy: String, lastUserId: Id,
+  postPolicy: { type: String, enum: ['everyone', 'hr'], default: 'everyone' }, // everyone chat only: 'hr' turns it into a read-only channel
+  staffDirect: { type: Boolean, default: true }, // kept on the everyone room: may colleagues message each other privately
+}, { timestamps: true }), [[{ tenantId: 1, key: 1 }, { unique: true }], [{ tenantId: 1, memberIds: 1 }]]);
+
+export const ChatMessage = tenantModel('ChatMessage', new Schema({
+  roomId: { type: Id, ref: 'ChatRoom', required: true }, userId: { type: Id, required: true }, name: String, text: { type: String, maxlength: 4000 },
+  file: storedFile, replyTo: { id: Id, name: String, text: String }, removedAt: Date, removedBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, roomId: 1, createdAt: -1 }], [{ tenantId: 1, roomId: 1, updatedAt: 1 }]]);
+
+export const ChatRead = tenantModel('ChatRead', new Schema({ roomId: { type: Id, required: true }, userId: { type: Id, required: true }, at: Date }), [[{ tenantId: 1, roomId: 1, userId: 1 }, { unique: true }]]);
+
+export const Acknowledgement = tenantModel('Acknowledgement', new Schema({
+  title: { type: String, required: true }, titleAr: String, body: { type: String, required: true, maxlength: 20000 }, bodyAr: { type: String, maxlength: 20000 },
+  mode: { type: String, enum: ['tick', 'sign'], default: 'tick' }, ...audience, dueDate: ymd, file: storedFile,
+  textHash: { type: String, required: true }, // what people agree to; saved again with every signature
+  status: { type: String, enum: ['open', 'closed'], default: 'open' }, closedAt: Date, remindedAt: Date, replaces: Id, createdBy: Id, createdByName: String,
+}, { timestamps: true }), [[{ tenantId: 1, status: 1, createdAt: -1 }]]);
+
+export const AckSignature = tenantModel('AckSignature', new Schema({
+  ackId: { type: Id, ref: 'Acknowledgement', required: true }, employeeId: { type: Id, ref: 'Employee', required: true }, userId: Id, name: String,
+  mode: { type: String, enum: ['tick', 'typed', 'drawn'], required: true }, typedName: String, strokes: String, textHash: String, at: Date, ip: String, device: String,
+}, { timestamps: true }), [[{ tenantId: 1, ackId: 1, employeeId: 1 }, { unique: true }]]);
 
 export const Survey = tenantModel('Survey', new Schema({
   title: { type: String, required: true }, kind: { type: String, enum: ['enps', 'pulse', 'custom'], default: 'enps' },
@@ -431,5 +466,5 @@ export const EXT_MODELS = {
   ExpenseClaim, InsurancePolicy, InsuranceMember, BenefitRequest, Perk, GradeBand, JobRequisition, CandidateProfile, Offer,
   Goal, Review, Recognition, Announcement, Survey, SurveyResponse, ImmigrationCase, Dependent, CompanyAsset, AssetRequest,
   SavedReport, ApiKey, IdempotencyRecord, Webhook, WebhookDelivery, Connector, Job, RuleVersion, FeatureSettings, CopilotMessage, ExportLog, SealedDocument,
-  PolicyDoc, LeavingCase,
+  PolicyDoc, LeavingCase, ChatRoom, ChatMessage, ChatRead, Acknowledgement, AckSignature,
 };

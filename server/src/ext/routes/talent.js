@@ -8,7 +8,7 @@ import { teamIds, teamFilter, assertTeam } from '../../lib/scope.js';
 import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../middleware/auth.js';
 import { putFile } from '../../lib/storage.js';
 import { config } from '../../config.js';
-import { GradeBand, JobRequisition, CandidateProfile, Offer, Goal, Review, Recognition, Announcement, Survey, SurveyResponse, ImmigrationCase, AssetRequest } from '../models.js';
+import { GradeBand, JobRequisition, CandidateProfile, Offer, Goal, Review, Recognition, Survey, SurveyResponse, ImmigrationCase, AssetRequest } from '../models.js';
 import { parseCv, matchScore, validateHire, onboardingSteps } from '../lib/agents.js';
 import { respondentHash, scanUpload } from '../lib/platform.js';
 import { offerPdf } from '../lib/pdfDocs.js';
@@ -217,19 +217,12 @@ r.post('/me/recognition', ah(async (req, res) => {
   res.status(201).json(x);
 }));
 r.get('/me/colleagues', ah(async (req, res) => res.json(await Employee.find({ status: { $in: ['active', 'notice'] }, _id: { $ne: req.user.employeeId } }).select('fullName jobTitle department').sort({ fullName: 1 }).lean())));
-const feed = async () => {
-  const [rec, ann] = await Promise.all([Recognition.find({ visibility: 'public' }).sort({ createdAt: -1 }).limit(30).populate('toEmployeeId', 'fullName department').populate('fromEmployeeId', 'fullName').lean(), Announcement.find({ publishedAt: { $ne: null } }).sort({ pinned: -1, publishedAt: -1 }).limit(20).lean()]);
-  return { recognition: rec, announcements: ann };
+const feed = async () => { // thank-yous only; announcements live in Community, where each person sees just what is meant for them
+  const rec = await Recognition.find({ visibility: 'public' }).sort({ createdAt: -1 }).limit(30).populate('toEmployeeId', 'fullName department').populate('fromEmployeeId', 'fullName').lean();
+  return { recognition: rec };
 };
 r.get('/me/feed', ah(async (req, res) => res.json(await feed())));
 r.get('/engagement/feed', MGR, ah(async (req, res) => res.json(await feed())));
-r.post('/announcements', HR, ah(async (req, res) => {
-  const b = z.object({ title: z.string().min(3).max(140), titleAr: z.string().max(140).optional(), body: z.string().max(5000).optional(), bodyAr: z.string().max(5000).optional(), kind: z.enum(['news', 'townhall', 'policy', 'event']).default('news'), eventAt: z.string().optional(), link: z.string().url().optional(), pinned: z.boolean().default(false) }).parse(req.body);
-  const a = await Announcement.create({ ...b, eventAt: b.eventAt ? new Date(b.eventAt) : undefined, publishedBy: req.user.id, publishedAt: new Date() });
-  await audit(req, 'announcement.publish', 'Announcement', a._id, null, { title: b.title, kind: b.kind }); res.status(201).json(a);
-}));
-r.post('/me/announcements/:id/read', ah(async (req, res) => { await Announcement.updateOne({ _id: req.params.id }, { $addToSet: { readBy: req.user.id } }); res.json({ ok: true }); }));
-
 // eNPS / pulse surveys (anonymous; results only above a minimum group size)
 r.get('/surveys', MGR, ah(async (req, res) => res.json(await Survey.find().sort({ createdAt: -1 }).lean())));
 r.post('/surveys', HR, ah(async (req, res) => {

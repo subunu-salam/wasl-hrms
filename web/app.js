@@ -4,6 +4,7 @@ import { installExt, wireThemeButton, accentRgb } from './ext.js';
 import { familyHtml, palette, loadBadges, navHtml, railHtml, pageHeadHtml, profileMenuHtml, wireShell, drawerHtml, tabbarHtml } from './shell.js';
 import { allPages, pagesFor, OLD } from './nav.js';
 import { installHub, briefHtml, fineCardHtml, wireHome, explainSheet } from './hub.js';
+import { installCommunity, homeCard, startChat, pulse } from './community.js';
 import './face.js';
 const API = '/api';
 const $ = (s, el = document) => el.querySelector(s);
@@ -39,7 +40,10 @@ async function rawApi(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
-async function api(path, opts = {}) {
+// PAGE goes up each time a page opens. A read that comes back after the person has moved on is dropped, so a slow page never draws over the next one.
+let PAGE = 0; const DROPPED = new Promise(() => {});
+const api = (path, opts) => { const from = PAGE, isRead = (opts?.method || 'GET').toUpperCase() === 'GET'; const late = () => isRead && from !== PAGE; return getOrSend(path, opts).then((d) => (late() ? DROPPED : d), (e) => { if (late()) return DROPPED; throw e; }); };
+async function getOrSend(path, opts = {}) {
   const method = (opts.method || 'GET').toUpperCase();
   if (method !== 'GET') { apiCache.clear(); return rawApi(path, opts); }
   if (opts.fresh) apiCache.delete(path);
@@ -217,6 +221,8 @@ async function openFile(path) {
     const url = URL.createObjectURL(await res.blob()); if (w) w.location = url;
   } catch (e) { if (w) w.close(); fail(e); }
 }
+/** A file behind sign-in, as an address an <img> or download can use. */
+async function blobUrl(path) { const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } }); if (!res.ok) throw new Error('File not available'); if ((res.headers.get('content-type') || '').includes('application/json')) return (await res.json()).url; return URL.createObjectURL(await res.blob()); }
 const fileToBase64 = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(file); });
 const ICONS = {
   dash: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
@@ -250,6 +256,7 @@ const ICONS = {
 const icon = (d, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
 for (const [id, p] of Object.entries(allPages)) if (p.icon) ICONS[id] = p.icon;
 function shell() {
+  PAGE++;
   document.documentElement.dir = L === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = L;
   cur = canon(cur); if (!mods().includes(cur)) cur = mods()[0];
   document.title = `${t(cur)} · Wasl`;
@@ -341,7 +348,7 @@ const views = {
     const first = (me.name || '').split(' ')[0]; const today = new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' });
     const todo = d.actions.filter((a) => a.go !== 'approvals'); const stat = (v, l, sub, m, cls = '') => `<button class="panel stat tap" data-go="${m}"><div class="v num ${cls}">${v}</div><span class="lbl">${l}</span><div class="d">${sub}</div></button>`;
     V(`<div class="eyebrow">${esc(today)}</div><h1>Good day, <em>${esc(first)}</em></h1>
-    ${briefHtml(ap, d)}
+    ${briefHtml(ap, d)}<div id="commSlot"></div>
     <div class="grid ${fine ? 'g3' : ''} homework"><div class="panel ${fine ? 'span2' : ''}"><h2>Needs attention</h2><div class="list">
       ${todo.length ? todo.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}</div></div>${fine ? fineCardHtml(fine) : ''}</div>
     <div class="grid ${d.scope === 'team' ? 'g3' : 'g4'}" style="margin-top:16px">
@@ -356,7 +363,7 @@ const views = {
         <div class="chart" id="chart"></div></div>` : ''}
       <div class="panel"><h2>${d.scope === 'team' ? 'Your team by department' : 'People by team'}</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>
     </div>`);
-    wireHome($('#view')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
+    wireHome($('#view')); homeCard($('#commSlot')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
 
 
 
@@ -1159,7 +1166,7 @@ Object.assign(views, {
     const an = h.balances.annual || {}; const annPct = an.entitlement ? Math.min(100, (an.remaining / an.entitlement) * 100) : 0;
     V(`<div class="eyebrow">${esc(today)} · ${esc(h.profile.establishment || '')}</div>
     <h1>Hello, <em>${esc(first)}</em></h1><p class="sub">${esc(h.profile.jobTitle || '')} · ${esc(h.profile.department || '')} · ${esc(h.profile.employeeNo)}</p>
-    <div id="faceSlot"></div><div class="grid emp-top">
+    <div id="faceSlot"></div><div id="commSlot"></div><div class="grid emp-top">
       <div id="clockSlot">${clockCardHtml(h.today, h.shift, h.site)}</div>
       <div class="panel"><h2>Quick actions</h2><div class="qa">
 ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New expense claim'], ['epay', 'Payslips'], ['eshift', 'My shifts'], ['etag', 'My ID card'], ['eask', 'Ask Wasl']]
@@ -1185,7 +1192,7 @@ ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New e
     <div class="panel" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">My requests</h2><button class="btn sm" data-go="ereq">New request</button></div>
       <div class="list" style="margin-top:6px">${h.requests.length ? h.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}</div></div>${statusPill(x.status)}</div>`).join('') : '<div class="empty">No requests yet.</div>'}</div></div>`);
     wireClockCard(h.today, () => views.ehome().catch(fail));
-    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true });
+    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true }); homeCard(document.getElementById('commSlot'));
     document.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why)));
     document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
     document.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`)));
@@ -1425,7 +1432,7 @@ async function employeeProfile(id) {
     <div class="ph-main"><div class="eyebrow">${esc(d.establishment?.name || '')}${d.establishment?.freeZone ? ` · ${esc(d.establishment.freeZone)}` : ''}</div>
       <h1 style="margin:2px 0 4px">${esc(e.fullName)}</h1>${e.fullNameAr ? `<div dir="rtl" style="color:var(--muted);text-align:start">${esc(e.fullNameAr)}</div>` : ''}
       <div class="ph-meta">${pill(e.status === 'active' ? 'p-ok' : e.status === 'exited' ? 'p-bad' : 'p-warn', e.status)}<span>${esc(e.jobTitle || '')}</span><span>${esc(e.department || '')}</span><span class="mono">${esc(e.employeeNo)}</span>${e.isUaeNational ? pill('p-g', 'UAE National') : `<span>${esc(e.nationality || '')}</span>`}</div></div>
-    <div class="ph-actions">${admin ? `<button class="btn pri" id="pEdit">${icon('M4 20h4L19 9l-4-4L4 16zM14 6l4 4', 16)} Edit details</button><button class="btn" id="pDoc">Upload document</button><button class="btn" id="pLetter">Issue letter</button><button class="btn" id="pLeave">Add leave</button>` : ''}</div>
+    <div class="ph-actions">${admin ? `<button class="btn pri" id="pEdit">${icon('M4 20h4L19 9l-4-4L4 16zM14 6l4 4', 16)} Edit details</button><button class="btn" id="pDoc">Upload document</button><button class="btn" id="pLetter">Issue letter</button><button class="btn" id="pLeave">Add leave</button>` : ''}${String(id) === String(me.employeeId || '') ? '' : '<button class="btn" id="pMsg">Message</button>'}</div>
   </div>
   <div class="grid ${d.payHidden ? 'g3' : 'g4'}" style="margin-top:16px">
     ${d.payHidden ? '' : `<div class="panel stat"><span class="lbl">Monthly package · AED</span><div class="v num">${AED0(total)}</div><div class="d">Basic ${AED0(c.basicFils || 0)}</div></div>`}
@@ -1532,6 +1539,7 @@ ${d.payHidden ? '' : `      <div class="panel"><h2>Pay &amp; bank</h2>${kv([['Ba
     put(`<div class="panel"><h2>Activity</h2><div class="list">${d.activity.map((a) => `<div class="row"><span class="sev" style="background:${a.actorType === 'agent' ? 'var(--accent)' : 'var(--line-2)'}"></span><div class="grow"><span class="mono" style="font-size:13px">${esc(a.action)}</span>${a.after && typeof a.after === 'object' ? `<div style="font-size:12px;color:var(--muted)">${esc(Object.keys(a.after).slice(0, 6).join(', '))}</div>` : ''}</div><span class="lbl">${new Date(a.at).toLocaleString('en-GB')}</span></div>`).join('') || '<div class="empty">No recorded activity.</div>'}</div></div>`);
   }
 
+  if ($('#pMsg')) $('#pMsg').onclick = () => startChat({ employeeId: id });
   const ed = $('#pEdit'); if (ed) ed.onclick = () => editEmployee(id, d, reload);
   const pd = $('#pDoc'); if (pd) pd.onclick = () => uploadDoc(id, reload);
   const pl = $('#pLetter'); if (pl) pl.onclick = () => issueLetter(id);
@@ -1850,7 +1858,7 @@ const SH = { ask: askWasl, openEmployee: (id) => openEmployee(id), translate: (e
 const tenantId = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).tid; } catch { return ''; } };
 window.waslFace?.init({ api, toast, esc });
 const CTX = { views, ICONS, T, t, api, V, esc, AED, toast, fail, has, pill, sheetForm, icon, ini, fileToBase64, openFile, openPdf: openFile, kv, currentEst, go, lang: () => L, day: fmtDate, month: fmtMonth, range: fmtRange, ests: () => ESTS, tenantId, badges: () => loadBadges(SH), old: canon, takeQuestion: () => { const q = pendingQuestion; pendingQuestion = ''; return q; }, translate: (el) => translateTree(el, L) };
-installExt(CTX); installHub(CTX);
+installExt(CTX); installHub(CTX); installCommunity({ ...CTX, raw: rawApi, blobUrl, cur: () => cur, signedIn: () => !!token && !!document.getElementById('gnav') }); window.waslPulse = pulse;
 
 window.addEventListener('hashchange', () => { const m = canon(location.hash.slice(1)); if (token && mods().includes(m) && m !== cur) { cur = m; shell(); } });
 

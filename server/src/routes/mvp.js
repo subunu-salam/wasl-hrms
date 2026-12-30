@@ -82,7 +82,7 @@ r.get('/me/letters/:requestId', ah(async (req, res) => {
 }));
 
 // ---------------- Notifications ----------------
-const notifQuery = (req) => (isStaff(req.user) ? { audience: { $in: ['hr', 'manager'] } } : { audience: 'employee', employeeId: req.user.employeeId });
+const notifQuery = (req) => (isStaff(req.user) ? { $or: [{ audience: { $in: ['hr', 'manager'] } }, ...(req.user.employeeId ? [{ audience: 'employee', employeeId: req.user.employeeId, link: /^#(community|chat|acks)$/ }] : [])] } : { audience: 'employee', employeeId: req.user.employeeId });
 r.get('/notifications', ah(async (req, res) => {
   const q = notifQuery(req);
   const list = await Notification.find(q).sort({ createdAt: -1 }).limit(30).lean();

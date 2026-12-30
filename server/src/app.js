@@ -44,7 +44,7 @@ export function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many sign-in attempts. Wait 15 minutes and try again.' } }));
   app.use('/api/agent', rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many AI requests. Wait a minute.' } }));
-  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Slow down and try again shortly.' } }));
+  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, skip: (req) => req.path === '/me/community/live', /* chat refresh: limited per person in its own route, so one office connection is not blocked */ standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Slow down and try again shortly.' } }));
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use('/api', api);
   app.use('/api', mvp);

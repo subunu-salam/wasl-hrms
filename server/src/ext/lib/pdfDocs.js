@@ -130,3 +130,25 @@ export function offerPdf({ offer: o, establishment: est, seal, signature }) {
   footer(d, { ...seal, est, issuedBy: 'Talent Acquisition', issuedAt: o.createdAt || new Date() });
   return d.toBuffer();
 }
+
+/** Signature record for one acknowledgement: the exact text, then every person with how and when they signed. */
+export function ackPdf({ form: f, to, rows, total, done, establishment: est, seal, issuedBy }) {
+  const d = new PdfDoc({ title: `Signatures ${f.title}` }); header(d, est, 'Signature record', 'سجل التوقيعات'); let y = 130; const W = d.W - 80; const bottom = d.H - 60;
+  const need = (h) => { if (y + h > bottom) { d.page(); y = 50; } };
+  const time = (x) => `${new Date(x).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' })} GST`;
+  y = d.paragraph(40, y, f.title, { size: 13, maxWidth: W, bold: true }) + 4;
+  d.text(40, y, `Sent ${fmt(f.createdAt)} by ${f.createdByName || 'HR'} to: ${to}${f.dueDate ? ` · Due ${fmt(f.dueDate)}` : ''}`, { size: 8.5, color: MUTED, maxWidth: W }); y += 14; d.text(40, y, `${done} of ${total} signed`, { size: 10, bold: true, color: ACCENT }); y += 20;
+  const print = (text, o = {}) => { for (const para of String(text || '').split(/\n+/)) for (const line of wrap(d, para, 9.5, W)) { need(16); d.text(o.align === 'right' ? 40 + W : 40, y, line, { size: 9.5, ...o }); y += 14; } y += 6; };
+  print(f.body); if (f.bodyAr) print(f.bodyAr, { align: 'right' }); if (f.file?.name) { need(14); d.text(40, y, `Attached file: ${f.file.name}`, { size: 8.5, color: MUTED, maxWidth: W }); y += 14; }
+  need(14); d.text(40, y, `Text fingerprint (SHA-256): ${f.textHash}`, { size: 7, color: MUTED }); y += 22;
+  for (const x of rows) {
+    const tall = x.strokes?.length; need(tall ? 50 : 30); d.line(40, y, d.W - 40, y, { color: '#e3e8e6' });
+    d.text(40, y + 14, x.name, { size: 9.5, bold: true, maxWidth: 190 }); d.text(40, y + 25, [x.employeeNo, x.department, x.left ? 'no longer in this group' : ''].filter(Boolean).join(' · '), { size: 7.5, color: MUTED, maxWidth: 190 });
+    d.text(240, y + 14, x.signedAt ? time(x.signedAt) : 'Not signed yet', { size: 8.5, color: x.signedAt ? '#111111' : '#a14f00' });
+    if (tall) { const s = 0.2; for (const st of x.strokes) for (let i = 1; i < st.length; i++) d.line(420 + st[i - 1][0] * s, y + 4 + st[i - 1][1] * s, 420 + st[i][0] * s, y + 4 + st[i][1] * s, { color: '#1a2f8a', width: 0.9 }); } else if (x.signedAt) d.text(420, y + 14, x.mode === 'typed' ? x.typedName : 'Confirmed by tick', { size: 9, maxWidth: 135 });
+    y += tall ? 50 : 32;
+  }
+  need(86); if (seal?.code) { d.qr(d.W - 104, y + 4, seal.verifyUrl || seal.code, 60); d.text(40, y + 20, `Exported by ${issuedBy} on ${fmt(new Date())}`, { size: 8.5 }); d.text(40, y + 34, `Verification code: ${seal.code}`, { size: 8, color: MUTED }); d.text(40, y + 46, 'Scan the code to confirm this record came from Wasl.', { size: 7.5, color: MUTED }); }
+  return d.toBuffer();
+}
+function wrap(d, text, size, maxWidth) { const out = []; let line = ''; for (const w of String(text).split(/\s+/)) { const t = line ? `${line} ${w}` : w; if (line && d.width(t, size) > maxWidth) { out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; }

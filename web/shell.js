@@ -56,7 +56,7 @@ export function drawerHtml(ctx) {
 export function tabbarHtml(ctx) {
   const set = new Set(ctx.mods()); const staff = ctx.isStaff();
   const prim = PHONE[staff ? 'staff' : 'emp'].filter((m) => set.has(m)).slice(0, 4); const here = (m) => familyOf(m).includes(ctx.cur); const inPrim = prim.some(here);
-  const label = (m) => (m === 'eclock' ? (ctx.lang() === 'ar' ? 'الحضور' : 'Clock in') : m === 'epay' ? (ctx.lang() === 'ar' ? 'راتبي' : 'Pay') : m === 'emp' ? (ctx.lang() === 'ar' ? 'الموظفون' : 'People') : name(ctx, m));
+  const label = (m) => (m === 'eclock' ? (ctx.lang() === 'ar' ? 'الحضور' : 'Clock in') : m === 'epay' ? (ctx.lang() === 'ar' ? 'راتبي' : 'Pay') : m === 'emp' ? (ctx.lang() === 'ar' ? 'الموظفون' : 'People') : m === 'community' ? (ctx.lang() === 'ar' ? 'المجتمع' : 'Community') : name(ctx, m));
   return `<nav class="tabbar ${staff ? '' : 'emp'}" id="tabbar" aria-label="Quick navigation">${prim.map((m) => `<button class="tb ${here(m) ? 'on' : ''} ${m === 'eclock' ? 'mid' : ''}" data-m="${m}" ${here(m) ? 'aria-current="page"' : ''}>${ctx.icon(ctx.ICONS[m], 22)}<span>${ctx.esc(label(m))}</span><span class="gbadge sm" data-badge="m:${m}" hidden></span></button>`).join('')}
     <button class="tb ${inPrim ? '' : 'on'}" id="tbMenu" aria-controls="sidenav" aria-expanded="false">${ctx.icon('M4 7h16M4 12h16M4 17h10', 22)}<span>${ctx.lang() === 'ar' ? 'المزيد' : 'More'}</span></button></nav>`;
 }
@@ -159,6 +159,7 @@ export function profileMenuHtml(ctx) {
 }
 
 const ACTIONS = [
+  ['New announcement', 'community', 'waslNewPost', 'post, news, broadcast, tell everyone', 'HR only'], ['Ask people to sign something', 'acks', 'waslNewForm', 'acknowledgement, signature, consent, policy', 'HR only'], ['Message someone', 'chat', 'waslNewChat', 'chat, dm, talk, text', 'HMPCE'],
   ['New employee', 'emp', 'waslNewEmployee', 'add staff, hire, create employee', 'H'], ['Clear my desk', 'approvals', 'waslDesk', 'approve all, inbox', 'HMPC'], ['Calculate payroll', 'pay', '', 'run payroll, compute, salary', 'HP'], ['Someone is leaving', 'leaving', '', 'resignation, offboarding, termination', 'H'], ['Upload a document', 'docs', 'waslUpload', 'visa copy, passport scan', 'H'],
   ['New loan or fine', 'loans', '', 'salary advance', 'HP'], ['Move staff from another system', 'switch', '', 'import, zoho, excel, csv', 'H'], ['Open the Face ID tablet link', 'facecfg', '', 'kiosk, look and verify', 'H'], ['Plan a hire with AI', 'aihire', '', 'hiring agent', 'H'], ['Plan the shifts', 'shifts', '', 'roster, rota', 'HM'], ['Export a report', 'rep', '', 'csv, excel', 'HMPC'],
   ['Clock in', 'eclock', '', 'check-in, punch', 'E'], ['Ask for leave', 'eleave', '', 'sick, vacation, time off, holiday', 'E'], ['New expense claim', 'eclaims', '', 'receipt, reimbursement', 'E'], ['Ask for a letter', 'ereq', '', 'salary certificate, noc', 'E'], ['See why my pay changed', 'epay', 'waslExplainLast', 'salary less, payslip, explain', 'E'], ['Fix a missed clock-in', 'efix', '', 'regularization, forgot, correction', 'E'], ['Thank a colleague', 'ethanks', '', 'kudos', 'E'],
@@ -169,7 +170,7 @@ const later = (fn, tries = 12) => setTimeout(() => { if (window[fn]?.() === fals
 export function palette(ctx, mode = 'search', preset = '') {
   document.querySelector('.cpal-wrap')?.remove();
   const allowed = ctx.mods(); const can = new Set(allowed); const staff = ctx.isStaff();
-  const actions = ACTIONS.filter(([, m]) => can.has(m)).map(([l, m, fn, also]) => ({ kind: 'act', l, m, fn, also, d: name(ctx, m) }));
+  const actions = ACTIONS.filter(([, m, , , who]) => can.has(m) && (who !== 'HR only' || ctx.has('hr_admin'))).map(([l, m, fn, also]) => ({ kind: 'act', l, m, fn, also, d: name(ctx, m) }));
   let people = []; if (staff && mode === 'search') ctx.api('/employees').then((l) => { people = l; paint(); }).catch(() => {});
   const el = document.createElement('div'); el.className = 'sheet cpal-wrap';
   el.innerHTML = `<div class="cpal panel" role="dialog" aria-modal="true" aria-label="${mode === 'add' ? 'Create' : 'Search'}"><div class="cpal-in">${ctx.icon(mode === 'add' ? 'M12 5v14M5 12h14' : 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', 18)}<input id="cpQ" role="combobox" aria-expanded="true" aria-controls="cpL" placeholder="${mode === 'add' ? 'What do you want to do?' : 'Find a person or page, or tell Wasl what to do'}" autocomplete="off"><kbd>Esc</kbd></div><div class="cpal-list" id="cpL" role="listbox"></div></div>`;
@@ -200,7 +201,7 @@ export function palette(ctx, mode = 'search', preset = '') {
   paint(); ctx.translate(el); q.focus();
 }
 function shortcuts(ctx) {
-  ctx.sheetForm('Keyboard shortcuts', `<dl class="kv">${[['Ctrl / ⌘ + K or /', 'Search, or tell Wasl what to do'], ['N', 'Create something new'], ['G then H', 'Go to Home'], ...(ctx.isStaff() ? [['G then A', 'Go to Approvals'], ['G then P', 'Go to Payroll'], ['G then E', 'Go to Employees'], ['A / R / →', 'Approve, reject or skip while clearing your desk']] : [['G then L', 'Go to Leave'], ['G then P', 'Go to Payslips']]), ['Shift + D', 'Toggle light / dark'], ['Esc', 'Close menus and dialogs']].map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${v}</dd></div>`).join('')}</dl>`, async () => {}, 'Close');
+  ctx.sheetForm('Keyboard shortcuts', `<dl class="kv">${[['Ctrl / ⌘ + K or /', 'Search, or tell Wasl what to do'], ['N', 'Create something new'], ['G then H', 'Go to Home'], ['G then C', 'Go to Chat'], ...(ctx.isStaff() ? [['G then A', 'Go to Approvals'], ['G then P', 'Go to Payroll'], ['G then E', 'Go to Employees'], ['A / R / →', 'Approve, reject or skip while clearing your desk']] : [['G then L', 'Go to Leave'], ['G then P', 'Go to Payslips']]), ['Shift + D', 'Toggle light / dark'], ['Esc', 'Close menus and dialogs']].map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${v}</dd></div>`).join('')}</dl>`, async () => {}, 'Close');
 }
 
 // ---------------------------------------------------------------- wiring
@@ -302,7 +303,7 @@ export function wireShell(ctx) {
       else if (e.key === 'n') { e.preventDefault(); palette(S, 'add'); }
       else if (e.key === 'D' && e.shiftKey) document.getElementById('rMode')?.click();
       else if (e.key === 'g') gPrefix = Date.now();
-      else if (Date.now() - gPrefix < 900) { const m = (S.isStaff() ? { p: 'pay', e: 'emp', h: 'dash', d: 'dash', l: 'leave', a: 'approvals', t: 'attendance' } : { p: 'epay', h: 'ehome', d: 'ehome', l: 'eleave', a: 'eclock' })[e.key]; if (m && S.mods().includes(m)) S.go(m); gPrefix = 0; }
+      else if (Date.now() - gPrefix < 900) { const m = (S.isStaff() ? { p: 'pay', e: 'emp', h: 'dash', d: 'dash', l: 'leave', a: 'approvals', t: 'attendance', c: 'chat' } : { p: 'epay', h: 'ehome', d: 'ehome', l: 'eleave', a: 'eclock', c: 'chat' })[e.key]; if (m && S.mods().includes(m)) S.go(m); gPrefix = 0; }
     });
   }
 }
@@ -313,9 +314,9 @@ export async function loadBadges(ctx) {
   if (!ctx.isStaff()) {
     const [sv, rv, pl] = await Promise.all([safe('/me/surveys'), safe('/me/reviews'), safe('/me/policies')]); const count = (a, f) => (Array.isArray(a) ? a.filter(f).length : 0);
     const s1 = count(sv, (x) => !x.answered), f1 = count(rv, (x) => !x.submitted), p1 = count(pl, (x) => x.mustConfirm && !x.confirmedAt);
-    set('m:esurveys', s1); set('m:efeed', f1); set('growth', s1 + f1); set('m:epolicies', p1); set('req', p1); return;
+    window.waslPulse?.(); set('m:esurveys', s1); set('m:efeed', f1); set('growth', s1 + f1); set('m:epolicies', p1); set('req', p1); return;
   }
-  const a = await safe('/approvals?count=1'); set('approvals', a?.total || 0); set('m:approvals', a?.total || 0); // the only number in the menu: what needs your yes
+  window.waslPulse?.(); const a = await safe('/approvals?count=1'); set('approvals', a?.total || 0); set('m:approvals', a?.total || 0);
 }
 
 /** After a theme change: swap the rail's mode icon/label and repaint canvas-based visuals (no page reload needed). */

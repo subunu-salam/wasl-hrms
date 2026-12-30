@@ -13,6 +13,7 @@ import { ramadanOn, addDays } from './lib/time.js';
 import { toCsv } from './lib/payrollPlus.js';
 import { emitEvent } from './routes/_util.js';
 import { runReport } from './routes/platform.js';
+import { communitySweep } from './lib/communityJobs.js';
 
 const DAY = 864e5;
 const forEachTenant = async (fn) => { for (const t of await runAsSystem(() => Tenant.find().select('_id settings').lean())) { try { await runWithTenant({ tenantId: String(t._id) }, () => fn(t)); } catch (e) { console.warn(`ext job (tenant ${t._id}):`, e.message); } } };
@@ -145,5 +146,6 @@ export async function initExtJobs() {
   every(15 * 60 * 1000, 'ramadan', async () => ramadanTick());
   every(10 * 60 * 1000, 'payroll settlement', () => forEachTenant(settleSyncedInputs));
   every(6 * 3600 * 1000, 'reminders', () => forEachTenant(() => remindersSweep()));
+  every(5 * 60 * 1000, 'community', () => forEachTenant(() => communitySweep()));
   every(3600 * 1000, 'scheduled reports', () => forEachTenant(() => scheduledReports()));
 }
