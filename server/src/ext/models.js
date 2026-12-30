@@ -190,7 +190,7 @@ export const ExpenseClaim = tenantModel('ExpenseClaim', new Schema({
   ocr: Schema.Types.Mixed,
   approvals: [{ level: Number, role: String, by: Id, decision: String, note: String, at: Date }],
   status: { type: String, enum: ['submitted', 'manager_approved', 'approved', 'rejected', 'queued_for_payroll', 'paid'], default: 'submitted' },
-  payrollPeriod: period, duplicateOf: Id, flags: [String],
+  payrollPeriod: period, duplicateOf: Id, flags: [String], tripId: { type: Id, ref: 'Trip' },
 }, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, createdAt: -1 }], [{ tenantId: 1, status: 1 }]]);
 
 export const InsurancePolicy = tenantModel('InsurancePolicy', new Schema({
@@ -237,7 +237,7 @@ export const CandidateProfile = tenantModel('CandidateProfile', new Schema({
   cv: { storageKey: String, contentType: String, fileName: String },
   parsed: Schema.Types.Mixed, // skills, years, education, languages, nationality, visaStatus
   match: { score: Number, reasons: [String] },
-  interviews: [{ at: Date, with: String, mode: String, feedback: String, rating: Number }],
+  interviews: [{ at: Date, with: String, mode: String, feedback: String, rating: Number, minutes: Number, place: String, invitedAt: Date }],
 }, { timestamps: true }), [[{ tenantId: 1, applicantId: 1 }, { unique: true }]]);
 
 export const Offer = tenantModel('Offer', new Schema({
@@ -289,12 +289,14 @@ export const Announcement = tenantModel('Announcement', new Schema({
   reactions: [{ userId: Id, emoji: String }],
   comments: [{ userId: Id, name: String, text: { type: String, maxlength: 1000 }, at: Date }],
   poll: { question: String, options: [{ id: String, text: String }], votes: [{ userId: Id, option: String }] },
-}, { timestamps: true }), [[{ tenantId: 1, publishedAt: -1 }]]);
+  autoKey: String, // birthday and anniversary posts written by Wasl: one per person per year
+}, { timestamps: true }), [[{ tenantId: 1, publishedAt: -1 }], [{ tenantId: 1, autoKey: 1 }, { unique: true, partialFilterExpression: { autoKey: { $type: 'string' } } }]]);
 
 // ======================= Community: chat and acknowledgements =======================
 export const ChatRoom = tenantModel('ChatRoom', new Schema({
-  key: { type: String, required: true }, // all | team:<department> | direct:<userId>:<userId>
-  kind: { type: String, enum: ['all', 'team', 'direct'], required: true }, department: String, memberIds: [Id],
+  key: { type: String, required: true }, // all | team:<department> | direct:<userId>:<userId> | group:<random>
+  kind: { type: String, enum: ['all', 'team', 'direct', 'group'], required: true }, department: String, memberIds: [Id],
+  name: { type: String, maxlength: 60 }, ownerId: Id, // groups only: the person who made it manages the members
   lastAt: Date, lastText: String, lastBy: String, lastUserId: Id,
   postPolicy: { type: String, enum: ['everyone', 'hr'], default: 'everyone' }, // everyone chat only: 'hr' turns it into a read-only channel
   staffDirect: { type: Boolean, default: true }, // kept on the everyone room: may colleagues message each other privately
@@ -456,6 +458,86 @@ export const LeavingCase = tenantModel('LeavingCase', new Schema({
   status: { type: String, enum: ['open', 'done', 'cancelled'], default: 'open' },
   ticks: [{ key: String, done: Boolean, by: Id, at: Date }], previousStatus: String, createdBy: Id, closedAt: Date,
 }, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, status: 1 }]]);
+
+// ======================= Training =======================
+export const Course = tenantModel('Course', new Schema({
+  title: { type: String, required: true }, titleAr: String, body: { type: String, maxlength: 20000 }, bodyAr: { type: String, maxlength: 20000 }, videoUrl: String, file: storedFile,
+  quiz: [{ q: String, options: [String], answer: Number }], passPct: { type: Number, default: 80 }, // the right answers never leave the server
+  validMonths: { type: Number, default: 0 }, // 0 = the certificate never expires
+  dueDays: { type: Number, default: 14 }, ...audience, status: { type: String, enum: ['open', 'archived'], default: 'open' }, createdBy: Id, createdByName: String,
+}, { timestamps: true }), [[{ tenantId: 1, status: 1 }]]);
+export const CourseRecord = tenantModel('CourseRecord', new Schema({
+  courseId: { type: Id, ref: 'Course', required: true }, employeeId: { type: Id, ref: 'Employee', required: true },
+  attempts: [{ at: Date, score: Number, passed: Boolean }], passedAt: Date, expiresAt: Date, score: Number, certNo: String,
+}, { timestamps: true }), [[{ tenantId: 1, courseId: 1, employeeId: 1 }, { unique: true }]]);
+
+// ======================= Projects, timesheets, trips and field visits =======================
+export const Project = tenantModel('Project', new Schema({
+  name: { type: String, required: true }, code: { type: String, required: true }, client: String, billable: { type: Boolean, default: false }, rateFils: fils, budgetHours: Number,
+  status: { type: String, enum: ['open', 'closed'], default: 'open' }, createdBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, code: 1 }, { unique: true }]]);
+export const Timesheet = tenantModel('Timesheet', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, weekStart: { ...ymd, required: true }, // Monday
+  lines: [{ projectId: { type: Id, ref: 'Project' }, date: ymd, minutes: Number, note: { type: String, maxlength: 200 } }],
+  status: { type: String, enum: ['draft', 'submitted', 'approved', 'rejected'], default: 'draft' }, submittedAt: Date, decidedBy: Id, decidedAt: Date, decisionNote: String,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, weekStart: 1 }, { unique: true }], [{ tenantId: 1, status: 1 }]]);
+export const Trip = tenantModel('Trip', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, destination: { type: String, required: true }, purpose: String, startDate: { ...ymd, required: true }, endDate: { ...ymd, required: true },
+  estimateFils: fils, advanceFils: fils, loanId: { type: Id, ref: 'Loan' }, needs: String,
+  status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled', 'closed'], default: 'pending' },
+  approvals: [{ by: Id, name: String, decision: String, at: Date }], decidedBy: Id, decidedAt: Date, createdBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, startDate: -1 }], [{ tenantId: 1, status: 1 }]]);
+const place = { at: Date, lat: Number, lng: Number, accuracyM: Number, error: String };
+export const FieldVisit = tenantModel('FieldVisit', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, date: { ...ymd, required: true }, customer: { type: String, required: true }, purpose: String,
+  start: place, end: place, outcome: { type: String, maxlength: 1000 }, photo: storedFile,
+}, { timestamps: true }), [[{ tenantId: 1, date: -1 }], [{ tenantId: 1, employeeId: 1, date: -1 }]]);
+
+// ======================= Helpdesk, stand-ins and approval rules =======================
+export const HelpTopic = tenantModel('HelpTopic', new Schema({
+  name: { type: String, required: true }, nameAr: String, ownerUserId: Id, answerDays: { type: Number, default: 2 }, replies: [{ title: String, text: { type: String, maxlength: 2000 } }], active: { type: Boolean, default: true },
+}, { timestamps: true }));
+export const HelpArticle = tenantModel('HelpArticle', new Schema({
+  topicId: { type: Id, ref: 'HelpTopic' }, question: { type: String, required: true }, answer: { type: String, required: true, maxlength: 5000 }, questionAr: String, answerAr: { type: String, maxlength: 5000 }, helped: { type: Number, default: 0 }, updatedBy: Id,
+}, { timestamps: true }));
+export const HelpTicket = tenantModel('HelpTicket', new Schema({
+  reference: String, employeeId: { type: Id, ref: 'Employee', required: true }, topicId: { type: Id, ref: 'HelpTopic' }, assignedTo: Id, subject: { type: String, required: true, maxlength: 160 },
+  thread: [{ by: Id, name: String, staff: Boolean, text: { type: String, maxlength: 4000 }, file: storedFile, at: Date }],
+  status: { type: String, enum: ['open', 'answered', 'solved'], default: 'open' }, dueAt: Date, firstReplyAt: Date, solvedAt: Date, solvedBy: String, reopened: { type: Number, default: 0 }, source: { type: String, default: 'app' },
+}, { timestamps: true }), [[{ tenantId: 1, status: 1, dueAt: 1 }], [{ tenantId: 1, employeeId: 1, createdAt: -1 }]]);
+export const StandIn = tenantModel('StandIn', new Schema({
+  fromUserId: { type: Id, required: true }, fromEmployeeId: Id, fromName: String, toUserId: { type: Id, required: true }, toEmployeeId: Id, toName: String, startDate: { ...ymd, required: true }, endDate: { ...ymd, required: true }, endedAt: Date, createdBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, toUserId: 1, endDate: 1 }]]);
+export const WorkOptions = tenantModel('WorkOptions', new Schema({
+  only: { type: String, default: 'rules', immutable: true }, // one row per company; an empty number = that approval rule is off
+  leaveDays: Number, claimFils: Number, tripFils: Number, remindDays: { type: Number, default: 2 }, birthdays: { type: Boolean, default: true }, anniversaries: { type: Boolean, default: true },
+}, { timestamps: true }), [[{ tenantId: 1, only: 1 }, { unique: true }]]);
+
+// ======================= Joining, growth and pay review =======================
+export const JoiningCase = tenantModel('JoiningCase', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, startDate: { ...ymd, required: true }, buddyId: { type: Id, ref: 'Employee' }, offerId: Id,
+  extra: [{ key: String, name: String, owner: { type: String, enum: ['hr', 'it', 'manager', 'new'] }, dueDate: ymd }], ticks: [{ key: String, done: Boolean, by: Id, name: String, at: Date }],
+  files: [{ kind: String, file: storedFile, at: Date }], status: { type: String, enum: ['open', 'done', 'cancelled'], default: 'open' }, createdBy: Id, closedAt: Date,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, status: 1 }]]);
+export const OneToOne = tenantModel('OneToOne', new Schema({ // read by the two people in it, nobody else
+  employeeId: { type: Id, ref: 'Employee', required: true }, leadUserId: { type: Id, required: true }, leadName: String, date: { ...ymd, required: true }, notes: { type: String, maxlength: 5000 }, privateNotes: { type: String, maxlength: 5000 },
+  actions: [{ text: { type: String, maxlength: 200 }, who: { type: String, enum: ['lead', 'employee'], default: 'employee' }, dueDate: String, done: Boolean }], nextDate: String,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1, date: -1 }], [{ tenantId: 1, leadUserId: 1, date: -1 }]]);
+export const GrowthPlan = tenantModel('GrowthPlan', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, aim: { type: String, maxlength: 300 }, steps: [{ text: { type: String, maxlength: 200 }, dueDate: String, courseId: Id, done: Boolean }], updatedBy: Id,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1 }, { unique: true }]]);
+export const TalentRating = tenantModel('TalentRating', new Schema({
+  employeeId: { type: Id, ref: 'Employee', required: true }, performance: { type: Number, min: 1, max: 3 }, potential: { type: Number, min: 1, max: 3 }, note: { type: String, maxlength: 500 }, ratedBy: Id, ratedAt: Date,
+}, { timestamps: true }), [[{ tenantId: 1, employeeId: 1 }, { unique: true }]]);
+export const PayReview = tenantModel('PayReview', new Schema({
+  title: { type: String, required: true }, effectiveFrom: { ...ymd, required: true }, budgetFils: fils, // extra pay a month, for everyone together
+  lines: [{ employeeId: { type: Id, ref: 'Employee' }, beforeFils: Number, suggestedPct: Number, suggestedBy: String, reason: String, pct: Number, afterFils: Number, appliedAt: Date }],
+  status: { type: String, enum: ['open', 'submitted', 'approved', 'applied', 'cancelled'], default: 'open' }, createdBy: Id, submittedBy: Id, approvedBy: Id, approvedAt: Date, appliedAt: Date,
+}, { timestamps: true }));
+export const PersonPrefs = tenantModel('PersonPrefs', new Schema({ employeeId: { type: Id, required: true }, hideBirthday: Boolean, hideAnniversary: Boolean }, { timestamps: true }), [[{ tenantId: 1, employeeId: 1 }, { unique: true }]]);
+
+// ======================= Phone notifications =======================
+export const PushDevice = tenantModel('PushDevice', new Schema({ userId: { type: Id, required: true }, endpoint: { type: String, required: true }, keys: { p256dh: String, auth: String }, device: String, lastOkAt: Date }, { timestamps: true }), [[{ endpoint: 1 }, { unique: true }], [{ tenantId: 1, userId: 1 }]]);
 
 // Platform-level key/value state (NOT tenant scoped): job cursors etc. Only touched by background workers.
 export const ExtState = mongoose.models.ExtState || model('ExtState', new Schema({ key: { type: String, unique: true }, value: Schema.Types.Mixed }, { timestamps: true }));

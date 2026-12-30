@@ -1,0 +1,29 @@
+{
+  "id": "/employee",
+  "name": "Wasl HRMS",
+  "short_name": "Wasl",
+  "description": "Your work, pay, leave and team in one place",
+  "start_url": "/employee",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f2ef",
+  "theme_color": "#121212",
+  "icons": [
+    {
+      "src": "/icons/wasl-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/wasl-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/wasl-mask.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

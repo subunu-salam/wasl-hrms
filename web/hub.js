@@ -1,5 +1,6 @@
 // Screens that bring things together: Approvals (and "Clear my desk"), Home, Fine meter, Company tree, Policies,
 // Leaving checklist, Switch to Wasl, Ask Wasl, and "Every dirham explained" on payslips.
+import { helpAnswer } from './desk.js';
 let C; // context from app.js
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -10,7 +11,7 @@ const aed = (f, dec = 0) => (Math.abs(f || 0) / 100).toLocaleString('en-AE', { m
 const plainDates = (t) => String(t).replace(/\b\d{4}-\d\d-\d\d\b/g, (d) => C.day(d)).replace(/\b\d{4}-\d\d\b/g, (m) => C.month(m)).replace('My payslips', 'Payslips');
 const wait = (text) => `<div class="loading">${text || ''}</div>`;
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TYPE = { leave: ['Leave', 'leave'], claim: ['Claims', 'claims'], loan: ['Loans', 'loans'], ticket: ['Air tickets', 'air'], request: ['Letters & requests', 'requests'], correction: ['Attendance fixes', 'fix'], payroll: ['Payroll', 'pay'], job: ['Jobs', 'jobs'], insurance: ['Insurance', 'insure'], item: ['Equipment', 'gear'] };
+const TYPE = { leave: ['Leave', 'leave'], claim: ['Claims', 'claims'], loan: ['Loans', 'loans'], ticket: ['Air tickets', 'air'], request: ['Letters & requests', 'requests'], correction: ['Attendance fixes', 'fix'], payroll: ['Payroll', 'pay'], job: ['Jobs', 'jobs'], insurance: ['Insurance', 'insure'], item: ['Equipment', 'gear'], trip: ['Trips', 'trips'], timesheet: ['Timesheets', 'timesheets'], payreview: ['Pay review', 'payrev'] };
 
 // ======================================================================= Approvals
 const yesLabel = (i) => i.yesLabel || 'Approve';
@@ -20,8 +21,9 @@ function itemMeta(i) {
 }
 const notesHtml = (i) => `${i.urgent ? C.pill('p-bad', i.late ? 'Late' : 'Soon') : ''}${i.step ? C.pill('p-n', i.step) : ''}${i.notes.map((n) => C.pill('p-warn', n)).join('')}${i.own ? C.pill('p-n', 'Your own request') : ''}`;
 async function decide(i, yes) {
-  await C.api(i.decide.path, { method: 'POST', body: yes ? i.decide.yes : i.decide.no });
+  const done = await C.api(i.decide.path, { method: 'POST', body: yes ? i.decide.yes : i.decide.no });
   if (yes && i.type === 'request' && /^Letter/.test(i.title)) C.openPdf(`/letters/${i.id}/pdf`);
+  return done?.message;
 }
 function review(i) { if (i.period) try { sessionStorage.setItem('wasl_period', i.period); } catch { /* private mode */ } C.go(i.review); }
 async function approvals() {
@@ -47,7 +49,7 @@ async function approvals() {
   const drop = (id) => { list = list.filter((x) => x.id !== id); picked.delete(id); };
   const one = async (id, yes) => {
     const i = list.find((x) => x.id === id); const row = $(`.aprow[data-id="${id}"]`); row?.classList.add('busy');
-    try { await decide(i, yes); drop(id); C.toast(`${i.who}: ${yes ? 'approved' : 'rejected'}`); row?.classList.add('gone'); C.badges(); setTimeout(paint, REDUCE ? 0 : 260); } catch (e) { row?.classList.remove('busy'); C.fail(e); }
+    try { const say = await decide(i, yes); drop(id); C.toast(say || `${i.who}: ${yes ? 'approved' : 'rejected'}`); row?.classList.add('gone'); C.badges(); setTimeout(paint, REDUCE ? 0 : 260); } catch (e) { row?.classList.remove('busy'); C.fail(e); }
   };
   const bind = () => {
     const v = $('#view');
@@ -263,7 +265,7 @@ async function ask() {
   };
   const answer = async (q, first) => { // an action or a direct answer first; general questions fall back to the records assistant
     let r = first; if (!r) r = await C.api('/me/copilot', { method: 'POST', body: { text: q } });
-    if (['unknown', 'policy_question', 'blocked'].includes(r.intent)) { const a = await C.api('/me/assistant', { method: 'POST', body: { message: q } }).catch(() => null); if (a) return { text: a.reply, acts: (a.actions || []).map((x) => ({ ...x, go: C.old(x.go) })) }; }
+    if (['unknown', 'policy_question', 'blocked'].includes(r.intent)) { const a = await C.api('/me/assistant', { method: 'POST', body: { message: q } }).catch(() => null); const h = ['unknown', 'policy_question'].includes(r.intent) ? await helpAnswer(q).catch(() => null) : null; if (h) return { text: h }; if (a) return { text: a.reply, acts: (a.actions || []).map((x) => ({ ...x, go: C.old(x.go) })) }; }
     return { text: r.reply, pdf: r.pdfUrl?.replace('/api', ''), run: r.explain ? r.runId : null };
   };
   const send = async (q, first) => { talk.push({ me: true, text: q }); const bot = { text: '…' }; talk.push(bot); draw(); try { Object.assign(bot, await answer(q, first)); } catch (e) { bot.text = e.message; } draw(); };

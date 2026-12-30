@@ -13,6 +13,7 @@ async function render() {
   $('#app').innerHTML = `<div class="pbrand"><span class="mark">W</span><b>Careers at ${esc(d.company)}</b></div>
   <div class="pcard">${d.jobs.length ? d.jobs.map((j) => `<div class="job"><h2 style="margin:0">${esc(j.title)}</h2><p class="pmuted">${[j.department, j.location, j.employmentType].filter(Boolean).map(esc).join(' · ')}</p>${j.description ? `<p style="white-space:pre-line">${esc(j.description)}</p>` : ''}${(j.requirements || []).map((x) => `<span class="tag">${esc(x)}</span>`).join('')}<div style="margin-top:12px"><button class="pbtn" data-apply="${j._id}" data-title="${esc(j.title)}">Apply</button></div></div>`).join('') : '<p class="pmuted">There are no open positions right now. Please check back later.</p>'}</div><div id="form"></div>`;
   document.querySelectorAll('[data-apply]').forEach((b) => (b.onclick = () => form(b.dataset.apply, b.dataset.title)));
+  const wanted = location.hash.split('/')[1]; const b = [...document.querySelectorAll('[data-apply]')].find((x) => x.dataset.apply === wanted); if (b) { b.closest('.job')?.scrollIntoView({ block: 'center' }); form(wanted, b.dataset.title); } // a link to one job opens it straight away
 }
 function form(id, title) {
   $('#form').innerHTML = `<div class="pcard"><h2>Apply · ${esc(title)}</h2><form id="af">

@@ -17,7 +17,17 @@ Node.js + Express + MongoDB, plain-JS web client with English/Arabic (RTL), Dock
 | Gratuity (EOSB) | Art. 51 formula with cap, unpaid-leave exclusion, DEWS path, full calculation trace |
 | Visas & IDs | Expiry list with severity; open a renewal case with steps |
 | Leave | Requests, approve/reject, department overlap detection |
-| Community | Announcements (everyone, a team or chosen people), chat (company, team, one to one) and acknowledgements people tick or sign, for HR and employees |
+| Community | Announcements (everyone, a team or chosen people), chat (company, team, one to one, own groups) and acknowledgements people tick or sign, for HR and employees, plus birthdays and work anniversaries |
+| Training | Courses with text, video or a file, a short quiz, certificates (PDF), renewals and reminders |
+| Timesheets | Hours by project, manager approval, hours budget, labour cost and amount to bill |
+| Business trips | Request, approval, cash advance, receipts paid back through payroll |
+| Field visits | Check in and out at a customer with place, note and photo |
+| Help | Questions with a number, an owner and an answer-by time; ready answers that Ask Wasl also uses |
+| Stand-ins & rules | Someone covers approvals while you are away; long leave, big trips and big claims need a second yes; late reminders |
+| Joining | One checklist for HR, manager, IT and the new person; most steps tick themselves |
+| Growth | One-to-one notes, growth plans, talent grid (9 boxes), pay review with a budget and a second approver |
+| Hiring | Interview invites with a calendar file, job links and a job feed (`/api/v1/public/careers/<tenant>/jobs.xml`) |
+| Phone | Installs to the home screen, notifications, an offline page |
 | AI agent | Natural-language command → proposal → you approve → executes (hire, leave, salary certificate). Runs without an API key; see `server/src/lib/agent.js` to plug in an LLM. |
 | Audit log | Append-only (updates/deletes blocked) with actor, action and correlation ID |
 
@@ -64,6 +74,8 @@ Open http://localhost:4000
 5. As admin, **Settings → Switch to Wasl** → *Try it with a sample file*. Match "Site Allw" to "Other allowances" and watch the pay line up.
 6. Sign in as `ahmed@alnoor.demo` on the employee app → **Payslips** → *Explain*, in six languages.
 7. As admin, **Community → Acknowledgements** → open *Company vehicle agreement*. As Ahmed, open **Community** and sign it, then refresh the admin page to see the signature.
+8. As admin, **People → Training** → open *Safe lifting*. As Ahmed, open **Training**, read it and answer the quiz to get the certificate.
+9. As Ahmed, open **Help** and ask a question. As admin, **Approvals → Help** → answer it.
 
 ## Names and menu
 
@@ -87,6 +99,19 @@ One menu item with three tabs, the same for HR and employees: Announcements, Cha
 - **Files** use the normal storage setting. Local disk on a free host is wiped on redeploy, so set object storage before real use.
 
 Screens: `web/community.js`, `web/sign.js`, `web/community.css`. API: `server/src/ext/routes/community.js`. Rules: `server/src/ext/lib/community.js`.
+
+## Work, help and growth
+
+- **Pages.** Training, Timesheets, Business trips, Field visits, Help and One-to-ones have one address for everyone. HR and managers see an extra tab for their team.
+- **Who can see what.** Managers never see pay: the pay review shows them percentages, and only HR and payroll see what a project costs. One-to-one notes are for the two people in the talk. A chat group is readable only by its members. Birthdays never show the year, and people can hide theirs.
+- **Who can approve.** Nobody decides their own request. A stand-in must already approve the same kind of request, sees only the team they cover, and stops by themselves on the last day.
+- **Pay review.** HR sets a budget, managers suggest, HR decides, a *different* person approves. Salaries change once, on the start day. It needs `JOBS_ENABLED=true`.
+- **Trip advance.** After the trip is approved it goes to payroll as an advance, and is taken from salary the month after the trip, when receipts are paid back.
+- **Labour cost** is monthly pay divided by 208 hours. It is an estimate and leaves out visas, insurance and overtime rates.
+- **Phone notifications** need https. On iPhone, add Wasl to the home screen first. They carry a short title only, never pay or message text. Keys are made on first use and stored encrypted; set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` to use your own, and `PUSH_CONTACT` for the contact address.
+- **Job sites** need an account in the company's name before they read the feed. Interview emails need the mail settings; without them HR downloads the calendar file.
+
+Screens: `web/work.js`, `web/desk.js`, `web/growth.js`, `web/phone.js`, `web/work.css`, `web/sw.js`. API: `work.js`, `desk.js`, `growth.js` and `phone.js` in `server/src/ext/routes/`. Rules: `server/src/ext/lib/workRules.js`. Background work: `server/src/ext/lib/workJobs.js`.
 
 ## Tests
 

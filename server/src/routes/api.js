@@ -18,6 +18,9 @@ import { Tenant } from '../models/index.js';
 import { verifyTotp } from '../lib/totp.js';
 import { decryptField } from '../lib/fieldcrypt.js';
 import { teamIds, teamFilter, assertTeam, seesPay, withoutPay } from '../lib/scope.js';
+import { assertCanDecide, options } from '../ext/lib/standins.js';
+import { tellEmployee, tellHr } from '../ext/lib/tell.js';
+import { needsHr } from '../ext/lib/workRules.js';
 
 const r = Router();
 const DAY = 86400000;
@@ -161,10 +164,18 @@ r.post('/leave/:id/decision', requireRole('hr_admin', 'manager'), ah(async (req,
   const { decision } = z.object({ decision: z.enum(['approved', 'rejected']) }).parse(req.body);
   const lr = await LeaveRequest.findById(req.params.id);
   if (!lr || lr.status !== 'pending') return res.status(400).json({ error: 'Only pending requests can be decided.' });
-  await assertTeam(req, lr.employeeId);
+  await assertCanDecide(req, lr.employeeId);
+  const hr = req.user.roles.some((x) => ['hr_admin', 'owner'].includes(x)); const { leaveDays } = await options();
+  if (lr.firstApproval?.at && !hr) return res.status(409).json({ error: 'A manager already said yes. HR gives the final yes.' });
+  if (decision === 'approved' && needsHr(leaveDays, lr.days, hr, false)) {
+    lr.firstApproval = { by: req.user.id, name: req.user.name, at: new Date() }; await lr.save(); const e = await Employee.findById(lr.employeeId).select('fullName').lean();
+    await tellHr({ title: `Long leave to approve: ${e?.fullName}`, body: `${lr.days} days. ${req.user.name} said yes.`, link: '#approvals' }); await audit(req, 'leave.first_approval', 'LeaveRequest', lr._id, null, { days: lr.days });
+    return res.json({ ...lr.toObject(), message: 'HR also has to approve leave this long.' });
+  }
   lr.status = decision; lr.decidedBy = req.user.id; lr.decidedAt = new Date();
   await lr.save();
   await audit(req, `leave.${decision}`, 'LeaveRequest', lr._id, { status: 'pending' }, { status: decision });
+  await tellEmployee(lr.employeeId, { title: `Your leave was ${decision}`, body: `${new Date(lr.startDate).toISOString().slice(0, 10)} to ${new Date(lr.endDate).toISOString().slice(0, 10)}`, link: '#eleave', severity: decision === 'approved' ? 'info' : 'warn' });
   res.json(lr);
 }));
 

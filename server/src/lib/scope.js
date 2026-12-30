@@ -16,17 +16,18 @@ export function reportsOf(managerId, people) {
   return out;
 }
 
+/** One manager's team: everyone below them, or their department when no reporting lines are set. */
+export async function teamOf(meId) {
+  if (!meId) return [];
+  const people = await Employee.find().select('managerId department').lean(); const ids = reportsOf(meId, people); if (ids.length) return ids;
+  const me = people.find((p) => String(p._id) === String(meId));
+  return me?.department ? people.filter((p) => p.department === me.department && String(p._id) !== String(meId)).map((p) => p._id) : [];
+}
+
 /** null = whole company; otherwise the array of employee ids in this manager's team (the manager is not included). */
 export async function teamIds(req) {
   if (seesCompany(req.user)) return null;
-  if (req._teamIds) return req._teamIds;
-  const meId = req.user.employeeId; let ids = [];
-  if (meId) {
-    const people = await Employee.find().select('managerId department').lean();
-    ids = reportsOf(meId, people);
-    if (!ids.length) { const me = people.find((p) => String(p._id) === String(meId)); if (me?.department) ids = people.filter((p) => p.department === me.department && String(p._id) !== String(meId)).map((p) => p._id); }
-  }
-  return (req._teamIds = ids);
+  return (req._teamIds ||= await teamOf(req.user.employeeId));
 }
 
 /** Mongo filter for collections that point at an employee. */

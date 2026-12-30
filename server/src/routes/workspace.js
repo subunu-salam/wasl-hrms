@@ -6,6 +6,7 @@ import { authenticate, requireRole, restrictEmployees, isStaff, audit, ah } from
 import { localParts, UAE_HOLIDAYS } from '../lib/attendance.js';
 import { toFils } from '../lib/money.js';
 import { teamFilter } from '../lib/scope.js';
+import { Trip } from '../ext/models.js';
 
 const r = Router();
 r.use(authenticate, restrictEmployees);
@@ -81,6 +82,7 @@ async function awayMonth(month, empFilter) {
   const leaves = await LeaveRequest.find({ employeeId: { $in: emps.map((e) => e._id) }, status: { $in: ['approved', 'pending'] }, startDate: { $lte: new Date(`${last}T23:59:59Z`) }, endDate: { $gte: new Date(`${first}T00:00:00Z`) } }).lean();
   const byEmp = {};
   for (const l of leaves) (byEmp[String(l.employeeId)] ||= []).push({ _id: l._id, type: l.type, status: l.status, start: new Date(l.startDate).toISOString().slice(0, 10), end: new Date(l.endDate).toISOString().slice(0, 10), days: l.days, reason: l.reason });
+  for (const x of await Trip.find({ employeeId: { $in: emps.map((e) => e._id) }, status: { $in: ['approved', 'closed'] }, startDate: { $lte: last }, endDate: { $gte: first } }).lean()) (byEmp[String(x.employeeId)] ||= []).push({ _id: x._id, type: 'business trip', status: 'approved', start: x.startDate, end: x.endDate, days: 0, reason: x.destination });
   const rows = emps.map((e) => ({ employee: e, leaves: byEmp[String(e._id)] || [] }));
   return { month, first, last, holidays: UAE_HOLIDAYS.filter((h) => h.date >= first && h.date <= last), rows, awayCount: rows.filter((x) => x.leaves.length).length };
 }

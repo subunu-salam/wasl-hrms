@@ -422,11 +422,14 @@ async function talent() {
     }],
     ['req', 'Requisitions', async (el, reload) => {
       const [reqs, bands] = await Promise.all([C.api('/requisitions'), C.api('/grade-bands')]);
+      const share = await C.api('/requisitions/share').catch(() => null);
       el.innerHTML = `<div class="xgrid">${panel('Open jobs', table([['Role', (r) => `<b>${H(r.title)}</b><div class="xmuted">${H(r.department || '')} · ${r.headcount} position${r.headcount > 1 ? 's' : ''}${r.grade ? ` · ${H(r.grade)}` : ''}</div>`], ['Candidates', (r) => r.candidates, 'r'], ['Status', (r) => st(r.status)],
         ['', (r) => (r.status === 'pending_approval' && isHR() ? btn('Approve', 'dec', `data-id="${r._id}" data-d="approve"`) + ' ' + btn('Reject', 'dec', `data-id="${r._id}" data-d="reject"`) : ['approved', 'on_hold'].includes(r.status) && isHR() ? btn('Publish to careers page', 'pub', `data-id="${r._id}" data-o="1"`) : r.status === 'open' && isHR() ? btn('Unpublish', 'pub', `data-id="${r._id}"`) + ' ' + btn('Close', 'close', `data-id="${r._id}"`) : '') + (r.candidates ? ' ' + btn('Pipeline', 'pipe', `data-id="${r._id}" data-t="${H(r.title)}"`) : '')]], reqs, { empty: 'No requisitions.' }), btn('Careers page', 'careers') + btn('New job', 'new', '', 'pri sm'))}
         <div id="pipe"></div>
+        ${share?.jobs.length ? panel('Share open jobs', `<p class="xmuted">Send a job link to people, or give the feed link to a job site such as Bayt, Naukrigulf or Indeed. The job site needs an account in your company’s name to read it.</p>${share.jobs.map((j) => `<div class="row"><div class="grow"><b lang="und">${H(j.title)}</b></div>${btn('Copy link', 'copy', `data-v="${H(j.link)}"`)}<a class="btn sm" target="_blank" rel="noopener noreferrer" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(j.link)}">LinkedIn</a><a class="btn sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(`${j.title}: ${j.link}`)}">WhatsApp</a></div>`).join('')}`, btn('Copy the feed link', 'copy', `data-v="${H(share.feed)}"`)) : ''}
         ${panel('Grade bands', table([['Grade', (b) => `<b>${H(b.grade)}</b> <span class="xmuted">${H(b.title || '')}</span>`], ['Monthly package', (b) => `${AED(b.minFils)} – ${AED(b.maxFils)}`, 'r'], ['Min basic', (b) => `${b.basicPctMin}%`, 'r']], bands, { empty: 'Add grade bands so the agent and offers can check packages.' }), isHR() ? btn('Add / edit band', 'band') : '')}</div>`;
       on(el, {
+        copy: async (d) => { try { await navigator.clipboard.writeText(d.v); C.toast('Link copied'); } catch { C.sheetForm('Copy this link', `<input readonly value="${H(d.v)}">`, async () => {}, 'Close'); } },
         new: () => formSheet('New job', [{ k: 'title', label: 'Job title', req: true }, { k: 'department', label: 'Department' }, { k: 'establishmentId', label: 'Establishment', type: 'select', options: estOpts() }, { k: 'headcount', label: 'Positions', type: 'number', value: 1 }, { k: 'grade', label: 'Grade', type: 'select', options: [['', '—'], ...bands.map((b) => [b.grade, b.grade])] }, { k: 'location', label: 'Location' }, { k: 'requirements', label: 'Key skills (comma separated, used for CV matching)', full: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 5 }], async (v) => { await C.api('/requisitions', { method: 'POST', body: { ...v, requirements: (v.requirements || '').split(',').map((x) => x.trim()).filter(Boolean) } }); C.toast('Sent for approval'); reload(); }, 'Submit for approval'),
         dec: async (d) => { await C.api(`/requisitions/${d.id}/decision`, { method: 'POST', body: { decision: d.d } }); reload(); },
         pub: async (d) => { const r = await C.api(`/requisitions/${d.id}/publish`, { method: 'POST', body: { open: !!d.o } }); if (d.o) C.toast('Published on your careers page'); reload(); return r; },
@@ -707,6 +710,7 @@ const VIEWS = {
   eclaims: [eservices, 'exp'], eloans: [eservices, 'money'], einsure: [eservices, 'ins'], ethings: [eservices, 'things'],
   egoals: [egrowth, 'goals'], efeed: [egrowth, 'fb'], ethanks: [egrowth, 'rec'], esurveys: [egrowth, 'surv'], eshift: [eshift, 'ros'], efix: [eshift, 'cor'],
 };
+export { table, btn, panel, kpis, formSheet, confirmSheet, on, st, money, empOpts, download, today, addDays };
 export function installExt(ctx) {
   C = ctx;
   for (const [id, [render, ...tabs]] of Object.entries(VIEWS)) ctx.views[id] = () => { part = { id, tabs }; return render(); };

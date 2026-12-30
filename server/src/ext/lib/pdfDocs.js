@@ -131,6 +131,15 @@ export function offerPdf({ offer: o, establishment: est, seal, signature }) {
   return d.toBuffer();
 }
 
+/** Training certificate, with a code anyone can check. */
+export function certificatePdf({ course: c, record: x, employee: e, establishment: est, seal }) {
+  const d = new PdfDoc({ title: `Certificate ${e.fullName}` }); header(d, est, 'Certificate', 'شهادة إتمام تدريب'); const W = d.W - 80; let y = 170;
+  d.text(40, y, 'This is to confirm that', { size: 11, color: MUTED }); y += 34; d.text(40, y, e.fullName, { size: 24, bold: true, maxWidth: W }); y += 24; d.text(40, y, [`Employee ${e.employeeNo}`, e.jobTitle].filter(Boolean).join(' · '), { size: 9.5, color: MUTED }); y += 34;
+  d.text(40, y, 'has completed the training', { size: 11, color: MUTED }); y += 28; y = d.paragraph(40, y, c.title, { size: 17, bold: true, maxWidth: W, lineGap: 6 }) + 18;
+  for (const [k, v] of [['Completed on', fmt(x.passedAt)], c.quiz?.length && ['Score', `${x.score}%`], ['Valid until', x.expiresAt ? fmt(x.expiresAt) : 'No end date'], ['Certificate number', x.certNo]].filter(Boolean)) { d.text(40, y, k, { size: 9.5, color: MUTED }); d.text(190, y, v, { size: 10.5, bold: true }); y += 20; }
+  footer(d, { ...seal, est, issuedBy: 'Training', issuedAt: x.passedAt }); return d.toBuffer();
+}
+
 /** Signature record for one acknowledgement: the exact text, then every person with how and when they signed. */
 export function ackPdf({ form: f, to, rows, total, done, establishment: est, seal, issuedBy }) {
   const d = new PdfDoc({ title: `Signatures ${f.title}` }); header(d, est, 'Signature record', 'سجل التوقيعات'); let y = 130; const W = d.W - 80; const bottom = d.H - 60;
