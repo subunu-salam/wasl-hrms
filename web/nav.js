@@ -4,17 +4,25 @@
 // Roles: H = HR, M = manager, P = payroll, C = payroll approver. Employees use the EMP pages.
 const p = (en, ar, d, r, also = '', icon) => ({ en, ar, d, r, also, icon });
 
+// Same pages, same addresses for HR and employees; HR sees extra tools on them.
+const COMMUNITY = {
+  community: p('Announcements', 'الإعلانات', 'News for everyone, a team or chosen people', 'HMPCE', 'community, news, notice board, feeds, posts, town hall, events, poll, company wall', 'M3 10v4h4l6 4V6L7 10zM17 9a4 4 0 0 1 0 6'),
+  chat: p('Chat', 'المحادثات', 'Message everyone, a team or one person', 'HMPCE', 'community chat, messages, cliq, slack, teams, whatsapp, group chat, dm, talk to hr', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5'),
+  acks: p('Acknowledgements', 'الإقرارات', 'Read, then tick or sign', 'HMPCE', 'sign, signature, e-sign, consent, undertaking, must read, declaration, agreement, forms, confirm', 'M4 20h16M5 15l9-9 3 3-9 9H5zM13 7l3 3'),
+};
 export const PAGES = {
   dash: p('Home', 'الرئيسية', 'What needs you today', 'HMPC', 'dashboard, command center, my space, overview'),
   approvals: p('Approvals', 'الموافقات', 'Everything waiting for your yes', 'HMPC', 'inbox, pending requests, to do, tasks, workflow, review', 'M9 12l2 2 4-5M4 5h16v14H4z'),
   requests: p('Letters & requests', 'الخطابات والطلبات', 'All letters, bank changes and queries', 'H', 'request centre, request hub, helpdesk, cases, tickets, salary certificate, noc, experience letter'),
   claims: p('Expense claims', 'مطالبات المصروفات', 'Every claim and its receipt', 'HMPC', 'reimbursement, travel expenses, receipts', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'),
 
+  ...COMMUNITY,
+
   emp: p('Employees', 'الموظفون', 'Profiles, documents and contracts', 'HMPC', 'staff, people, directory, core hr, my team, reportees, employee information'),
   tree: p('Company tree', 'الهيكل التنظيمي', 'Who reports to whom', 'HMPC', 'org chart, organisation chart, organization tree, reporting to, hierarchy', 'M12 3v5M5 16v-4h14v4M12 8v4M3 16h4v4H3zM10 16h4v4h-4zM17 16h4v4h-4z'),
   perf: p('Performance', 'الأداء', 'Reviews and goals', 'HM', 'okr, kra, kpi, appraisal, 360, probation review, goals', 'M3 17l6-6 4 4 8-8M15 7h6v6'),
   reflect: p('Wellbeing', 'الرفاهية', 'How the team feels, as averages', 'H', 'wellness, mood, pulse, happiness'),
-  surveys: p('Surveys & news', 'الاستبيانات والأخبار', 'Surveys, announcements, thank-yous', 'HM', 'engagement, enps, announcements, feeds, recognition, kudos', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5'),
+  surveys: p('Surveys', 'الاستبيانات', 'Ask the team, see thank-yous', 'HM', 'engagement, enps, recognition, kudos', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5'),
   gear: p('Equipment', 'المعدات', 'Laptops, phones and tools', 'HM', 'assets, asset management, laptop, sim, uniform', 'M4 5h16v11H4zM2 20h20'),
   insure: p('Insurance & perks', 'التأمين والمزايا', 'Medical cover and staff offers', 'HPC', 'benefits, medical insurance, health card, dependents cover', 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM12 9v6M9 12h6'),
   policies: p('Policies', 'السياسات', 'Handbook, and who has read it', 'HMPC', 'handbook, files, policy documents, company rules', 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM9 8h6M9 12h6'),
@@ -65,6 +73,7 @@ export const PAGES = {
 
 export const EMP_PAGES = {
   ehome: p('Home', 'الرئيسية', 'Your day at a glance', 'E', 'dashboard, my space'),
+  ...COMMUNITY,
   eclock: p('Attendance', 'الحضور', 'Clock in, clock out, your hours', 'E', 'check-in, sign in, punch, face id'),
   efix: p('Fix attendance', 'تصحيح الحضور', 'Forgot to clock in or out?', 'E', 'regularization, regularisation, correction, missed punch', PAGES.fix.icon),
   eshift: p('Shifts', 'مناوباتي', 'Your next four weeks', 'E', 'roster, rota, my shift'),
@@ -82,7 +91,7 @@ export const EMP_PAGES = {
   etag: p('My ID card', 'بطاقتي', 'Show it at the site', 'E', 'id tag, badge, qr'),
   egoals: p('Goals', 'أهدافي', 'What you are working towards', 'E', 'okr, kra, objectives', PAGES.perf.icon),
   efeed: p('Feedback', 'الملاحظات', 'Feedback people asked you for', 'E', 'reviews, 360, appraisal', PAGES.surveys.icon),
-  ethanks: p('Thank someone', 'اشكر زميلاً', 'Say thanks, see the wall', 'E', 'recognition, kudos, badges, news, announcements', 'M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z'),
+  ethanks: p('Thank someone', 'اشكر زميلاً', 'Say thanks, see the wall', 'E', 'recognition, kudos, badges', 'M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z'),
   ereflect: p('How I feel', 'كيف أشعر', 'A private 20-second check', 'E', 'wellbeing, wellness, mood, pulse'),
   esurveys: p('Surveys', 'الاستبيانات', 'Short questions from HR', 'E', 'enps, poll', PAGES.surveys.icon),
   eask: p('Ask Wasl', 'اسأل وصل', 'Type or talk, in your language', 'E', 'hr assistant, voice assistant, help, chat, zia', 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z'),
@@ -93,6 +102,7 @@ const G = (key, label, labelAr, items) => ({ key, label, labelAr, items: items.m
 export const MENU = [
   G('home', 'Home', 'الرئيسية', ['dash']),
   G('approvals', 'Approvals', 'الموافقات', [['approvals', 'requests', 'claims']]),
+  G('community', 'Community', 'المجتمع', [['community', 'chat', 'acks']]),
   G('people', 'People', 'الموظفون', ['emp', 'tree', 'perf', ['reflect', 'surveys'], 'gear', 'insure', 'policies']),
   G('time', 'Time', 'الوقت', [['attendance', 'fix'], ['shifts', 'shifttypes'], 'leave', 'away', 'holidays']),
   G('pay', 'Pay', 'الرواتب', ['pay', 'ot', 'loans', 'air', ['eosb', 'leaving'], 'acc']),
@@ -103,13 +113,14 @@ export const MENU = [
 export const SETTINGS = G('settings', 'Settings', 'الإعدادات', [['setup', 'switch', 'facecfg', 'devices', 'paypolicy', 'api', 'rules', 'system', 'privacy']]);
 export const EMP_MENU = [
   G('home', 'Home', 'الرئيسية', ['ehome']),
+  G('community', 'Community', 'المجتمع', [['community', 'chat', 'acks']]),
   G('time', 'My time', 'وقتي', [['eclock', 'efix'], 'eshift', 'eleave', ['eaway', 'etree']]),
   G('pay', 'My pay', 'راتبي', ['epay', 'eclaims', 'eloans']),
   G('req', 'My requests', 'طلباتي', ['ereq', 'edocs', 'ethings', 'einsure', 'epolicies', 'etag']),
   G('growth', 'My growth', 'تطوري', ['egoals', 'efeed', 'ethanks', ['ereflect', 'esurveys']]),
   G('ask', 'Ask Wasl', 'اسأل وصل', ['eask']),
 ];
-export const PHONE = { staff: ['dash', 'approvals', 'emp', 'attendance', 'pay', 'docs'], emp: ['ehome', 'eleave', 'eclock', 'epay'] };
+export const PHONE = { staff: ['dash', 'approvals', 'community', 'emp', 'attendance', 'pay', 'docs'], emp: ['ehome', 'community', 'eclock', 'eleave'] };
 
 // Old addresses (bookmarks, notifications already sent) keep working.
 export const OLD = { payplus: 'loans', timeplus: 'fix', people: 'claims', talent: 'jobs', insights: 'renewals', platform: 'rep', me: 'ehome', eservices: 'eclaims', epeople: 'eclaims', egrowth: 'egoals', eperf: 'efeed', eengage: 'ethanks', evoice: 'eask', eai: 'eask' };

@@ -17,6 +17,7 @@ Node.js + Express + MongoDB, plain-JS web client with English/Arabic (RTL), Dock
 | Gratuity (EOSB) | Art. 51 formula with cap, unpaid-leave exclusion, DEWS path, full calculation trace |
 | Visas & IDs | Expiry list with severity; open a renewal case with steps |
 | Leave | Requests, approve/reject, department overlap detection |
+| Community | Announcements (everyone, a team or chosen people), chat (company, team, one to one) and acknowledgements people tick or sign, for HR and employees |
 | AI agent | Natural-language command → proposal → you approve → executes (hire, leave, salary certificate). Runs without an API key; see `server/src/lib/agent.js` to plug in an LLM. |
 | Audit log | Append-only (updates/deletes blocked) with actor, action and correlation ID |
 
@@ -62,6 +63,7 @@ Open http://localhost:4000
 4. Sign in as `checker@alnoor.demo` → **Approvals** → *Review* → *Approve payroll* → *Get the bank file (SIF)*.
 5. As admin, **Settings → Switch to Wasl** → *Try it with a sample file*. Match "Site Allw" to "Other allowances" and watch the pay line up.
 6. Sign in as `ahmed@alnoor.demo` on the employee app → **Payslips** → *Explain*, in six languages.
+7. As admin, **Community → Acknowledgements** → open *Company vehicle agreement*. As Ahmed, open **Community** and sign it, then refresh the admin page to see the signature.
 
 ## Names and menu
 
@@ -72,6 +74,19 @@ Arabic text lives in `web/i18n.js` and `web/ar.js`. Have a native speaker read i
 New screens are in `web/hub.js` with their API in `server/src/ext/routes/hub.js`: Approvals, Clear my desk, Fine meter, Company tree, Policies, Leaving checklist, Switch to Wasl, Ask Wasl and the payslip explainer. Fine amounts are in `server/src/lib/rules.js` and are marked for legal review.
 
 Line managers only see people who report to them, and never pay, bank details or payslips (`server/src/lib/scope.js`).
+
+## Community
+
+One menu item with three tabs, the same for HR and employees: Announcements, Chat, Acknowledgements.
+
+- **Who can read what.** HR can read the company and team chats. A one-to-one chat is readable only by the two people in it. If someone reports a message, HR sees that message only.
+- **Audience.** Everyone, teams or chosen people. New joiners get anything still open for their group.
+- **Signed text is fixed.** Once one person has answered, the text can't be edited. *New version* closes the old form, keeps its signatures and asks everyone again. Each answer stores the time and a fingerprint of the exact text.
+- **Reminders** go out by themselves (9:00 to 18:00 UAE time): two days before the due date, on the day, then every three days. They need `JOBS_ENABLED=true`.
+- **App login needed.** People without one can't chat or sign. The form page shows how many.
+- **Files** use the normal storage setting. Local disk on a free host is wiped on redeploy, so set object storage before real use.
+
+Screens: `web/community.js`, `web/sign.js`, `web/community.css`. API: `server/src/ext/routes/community.js`. Rules: `server/src/ext/lib/community.js`.
 
 ## Tests
 
