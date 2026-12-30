@@ -508,9 +508,10 @@ export const HelpTicket = tenantModel('HelpTicket', new Schema({
 export const StandIn = tenantModel('StandIn', new Schema({
   fromUserId: { type: Id, required: true }, fromEmployeeId: Id, fromName: String, toUserId: { type: Id, required: true }, toEmployeeId: Id, toName: String, startDate: { ...ymd, required: true }, endDate: { ...ymd, required: true }, endedAt: Date, createdBy: Id,
 }, { timestamps: true }), [[{ tenantId: 1, toUserId: 1, endDate: 1 }]]);
-export const WorkOptions = tenantModel('WorkOptions', new Schema({ // one per company; an empty number = that approval rule is off
+export const WorkOptions = tenantModel('WorkOptions', new Schema({
+  only: { type: String, default: 'rules', immutable: true }, // one row per company; an empty number = that approval rule is off
   leaveDays: Number, claimFils: Number, tripFils: Number, remindDays: { type: Number, default: 2 }, birthdays: { type: Boolean, default: true }, anniversaries: { type: Boolean, default: true },
-}, { timestamps: true }), [[{ tenantId: 1 }, { unique: true }]]);
+}, { timestamps: true }), [[{ tenantId: 1, only: 1 }, { unique: true }]]);
 
 // ======================= Joining, growth and pay review =======================
 export const JoiningCase = tenantModel('JoiningCase', new Schema({

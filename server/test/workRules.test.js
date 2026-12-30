@@ -33,3 +33,16 @@ test('job feed and calendar invites escape what people type', () => {
   const i = W.invite({ uid: '1', title: 'Hi, you; there\nBEGIN:VEVENT', start: '2027-01-05T06:00:00Z', minutes: 30, notes: 'n'.repeat(200) }); assert.match(i, /DTEND:20270105T063000Z/); assert.equal(i.split('\r\n').filter((l) => l === 'BEGIN:VEVENT').length, 1); assert.ok(i.split('\r\n').every((l) => Buffer.byteLength(l) <= 75));
 });
 test('phone notifications only go to real push services', () => { assert.ok(knownEndpoint('https://fcm.googleapis.com/fcm/send/x')); assert.ok(knownEndpoint('https://web.push.apple.com/x')); for (const u of ['http://fcm.googleapis.com/x', 'https://169.254.169.254/', 'https://googleapis.com.evil.test/', 'x']) assert.ok(!knownEndpoint(u)); });
+
+test('no table asks for the same index name twice with different settings', async () => {
+  const { default: mongoose } = await import('mongoose'); await import('../src/models/index.js'); await import('../src/ext/models.js');
+  const clashes = [];
+  for (const n of mongoose.modelNames()) {
+    const seen = new Map();
+    for (const [key, o] of mongoose.model(n).schema.indexes()) {
+      const name = o.name || Object.entries(key).flat().join('_'); const v = JSON.stringify([key, !!o.unique, !!o.sparse, o.partialFilterExpression, o.expireAfterSeconds]);
+      if (seen.has(name) && seen.get(name) !== v) clashes.push(`${n} ${name}`); seen.set(name, v);
+    }
+  }
+  assert.deepEqual(clashes, []);
+});
