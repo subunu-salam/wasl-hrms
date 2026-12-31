@@ -13,7 +13,7 @@ import { leaveBalances } from '../lib/leave.js';
 import { finalSettlement } from '../lib/settlement.js';
 import { putFile, getFile } from '../lib/storage.js';
 import { aiEnabled, ocrDocument, DOC_TYPES } from '../lib/ai.js';
-import { notify, channels } from '../lib/notify.js';
+import { notify, payslipNotice, channels } from '../lib/notify.js';
 import { validateImport, templateCsv } from '../lib/importer.js';
 import { isValidUaeIban } from '../lib/iban.js';
 import { listRulePacks } from '../lib/rules.js';
@@ -150,7 +150,7 @@ r.post('/payroll/runs/:id/payslips/send', requireRole('hr_admin', 'payroll_maker
   const emps = await Employee.find({ _id: { $in: run.lines.map((l) => l.employeeId) } }).select('fullName email phone').lean();
   let sent = 0;
   for (const e of emps) {
-    await notify({ audience: 'employee', employeeId: e._id, title: `Your payslip for ${run.period} is ready`, body: 'Open Payslips to see it, or have it explained line by line.', dedupeKey: `payslip:${run._id}:${e._id}` }, { email: e.email, phone: e.phone });
+    await notify(payslipNotice(run, e._id), { email: e.email, phone: e.phone }, { sendExisting: true });
     sent++;
   }
   await audit(req, 'payslips.release', 'PayrollRun', run._id, null, { count: sent, channels: channels() });

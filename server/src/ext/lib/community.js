@@ -29,6 +29,12 @@ export function whyNotPost(room, { isHr, otherIsHr, staffDirect = true }) {
   if (room.kind === 'direct' && !staffDirect && !isHr && !otherIsHr) return 'HR has turned off private chats between colleagues. You can still message HR.';
   return null;
 }
+/** The people a comment really tags: each must be allowed to see the post and be written as @Name in the text. */
+export function taggedIn(text, ids = [], people = []) {
+  const want = new Set(ids.map(String)); const out = []; let rest = String(text || '');
+  for (const p of people.filter((x) => want.has(String(x.userId))).sort((a, b) => b.name.length - a.name.length)) if (rest.includes(`@${p.name}`)) { rest = rest.split(`@${p.name}`).join(' '); out.push({ userId: p.userId, name: p.name }); }
+  return out;
+}
 export const preview = (m) => (m.text ? m.text.replace(/\s+/g, ' ').slice(0, 90) : m.file ? '📎 File' : '');
 
 /** Fingerprint of the exact text people agree to, attachment included. */

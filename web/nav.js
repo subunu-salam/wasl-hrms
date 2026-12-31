@@ -72,6 +72,7 @@ export const PAGES = {
   audit: p('Audit log', 'سجل التدقيق', 'Every change, who and when', 'H', 'history, activity log, audit trail'),
 
   rep: p('Reports', 'التقارير', 'Build, export and schedule', 'HMPC', 'analytics, insights, export, csv, custom report', 'M4 4h16v16H4zM8 16v-4M12 16V8M16 16v-6'),
+  yearly: p('Yearly report', 'التقرير السنوي', 'The whole year on one page', 'HMPC', 'annual report, year end, year in review, yearly summary, end of year, board report', 'M4 4h16v16H4zM8 8h8M8 12h3v4H8zM14 12h2v4h-2z'),
   renewals: p('Renewal costs', 'تكاليف التجديد', 'Visa and insurance spend ahead', 'HPC', 'cash flow, forecast, budget', 'M3 3v18h18M7 15l4-4 3 3 6-7'),
   retention: p('Retention', 'الاحتفاظ بالموظفين', 'Where people may leave', 'H', 'attrition, turnover, flight risk', 'M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z'),
 
@@ -125,7 +126,7 @@ export const MENU = [
   G('pay', 'Pay', 'الرواتب', ['pay', 'ot', 'loans', 'air', ['eosb', 'leaving'], 'acc']),
   G('hiring', 'Hiring', 'التوظيف', [['jobs', 'aihire'], 'ats', 'offers', 'joining']),
   G('comp', 'Compliance', 'الامتثال', [['docs', 'cases', 'family'], ['emi', 'hirefine'], 'fines', 'audit']),
-  G('reports', 'Reports', 'التقارير', ['rep', 'renewals', 'retention']),
+  G('reports', 'Reports', 'التقارير', ['rep', 'yearly', 'renewals', 'retention']),
 ];
 export const SETTINGS = G('settings', 'Settings', 'الإعدادات', [['setup', 'switch', 'facecfg', 'devices', 'paypolicy', 'api', 'rules', 'system', 'privacy']]);
 export const EMP_MENU = [

@@ -128,7 +128,7 @@ r.get('/me/home', ah(async (req, res) => {
     Notification.find({ $or: [{ employeeId: emp._id }, { audience: 'employee', employeeId: { $exists: false } }] }).sort({ createdAt: -1 }).limit(5).lean(),
   ]);
   const lineOf = (run) => run.lines.find((l) => String(l.employeeId) === String(emp._id));
-  const pays = runs.map((run) => ({ runId: run._id, period: run.period, type: run.type, netFils: lineOf(run)?.netFils || 0 })).reverse();
+  const pays = runs.map((run) => ({ runId: run._id, period: run.period, type: run.type, netFils: lineOf(run)?.netFils || 0, at: run.approvedAt || run.updatedAt })).reverse();
   res.json({
     profile: { fullName: emp.fullName, fullNameAr: emp.fullNameAr, employeeNo: emp.employeeNo, jobTitle: emp.jobTitle, department: emp.department, joinDate: emp.joinDate, establishment: site?.name },
     date, today: dayView(today), shift: site?.shift, site: site?.geo ? { label: site.geo.label || site.name, radiusM: site.geo.radiusM, lat: site.geo.lat, lng: site.geo.lng } : null,

@@ -1,14 +1,17 @@
 // Wasl HRMS web client. Plain ES modules, no build step.
-import { translateTree } from './i18n.js';
+import { translateTree, toArabic } from './i18n.js';
 import { installExt, download as saveFile, wireThemeButton, accentRgb } from './ext.js';
 import { familyHtml, palette, loadBadges, navHtml, railHtml, pageHeadHtml, profileMenuHtml, wireShell, drawerHtml, tabbarHtml } from './shell.js';
 import { allPages, pagesFor, OLD } from './nav.js';
 import { installHub, briefHtml, fineCardHtml, wireHome, explainSheet } from './hub.js';
+import { installHome, drawHome, loadPrefs, newsWidget, actionsWidget } from './home.js';
+import { installYearly } from './yearly.js';
+import { MARK } from './brand.js';
 import { installWork } from './work.js';
 import { installDesk } from './desk.js';
-import { installGrowth, partyCard, todoCard } from './growth.js';
+import { installGrowth, partyCard } from './growth.js';
 import { installPhone, phoneCard, phoneOff } from './phone.js';
-import { installCommunity, homeCard, startChat, pulse } from './community.js';
+import { installCommunity, wireFiles, askPending, startChat, pulse } from './community.js';
 import './face.js';
 const API = '/api';
 const $ = (s, el = document) => el.querySelector(s);
@@ -24,7 +27,7 @@ const fmtRange = (a, b) => { const x = fmtDate(a), y = fmtDate(b); return !b || 
 let token = localStorage.getItem('wasl_token');
 let me = JSON.parse(localStorage.getItem('wasl_user') || 'null');
 let L = localStorage.getItem('wasl_lang') || 'en';
-const canon = (m) => OLD[m] || m; // old addresses keep working
+const canon = (h) => { const [m, id] = String(h).split('/'); if (m === 'community' && /^[0-9a-f]{24}$/.test(id || '')) sessionStorage.setItem('wasl_open', id); return OLD[m] || m; }; // old addresses keep working; #community/<id> opens that announcement
 let cur = canon(location.hash.slice(1)) || 'dash';
 
 const names = (k) => Object.fromEntries(Object.entries(allPages).map(([id, p]) => [id, p[k]]));
@@ -135,9 +138,9 @@ function loginView() {
     : ['Payroll with 25 checks before the bank sees it', 'Emiratisation target and fine meter', 'Selfie + GPS attendance', 'Arabic and English, mobile ready'];
   $('#root').innerHTML = `<div class="login split">
     <aside class="login-side" aria-hidden="false">
-      <div class="brand" style="color:#fff"><span class="mark">W</span><div><b>Wasl</b><small style="color:#bdbbb5">${empMode ? 'Employee app' : 'HRMS for the UAE'}</small></div></div>
+      <div class="brand" style="color:#fff">${MARK}<div><b>Wasl</b><small style="color:#bdbbb5">${empMode ? 'Employee app' : 'HRMS for the UAE'}</small></div></div>
       <div class="ls-mid"><h2 class="ls-title">${empMode ? 'Your workday, in your pocket.' : 'HR, payroll and compliance in one place.'}</h2>
-        <ul class="ls-list">${perks.map((p) => `<li><span>${icon('M5 12l4 4 10-10', 14)}</span>${esc(p)}</li>`).join('')}</ul></div>
+        <ul class="ls-list">${perks.map((p) => `<li><span>${icon('M5 12l4 4 10-10', 14)}</span>${esc(p)}</li>`).join('')}</ul><div class="ls-shot ${empMode ? 'solo' : ''}" aria-hidden="true">${empMode ? '<img class="s1" src="/demo/home-phone.webp" alt="">' : '<img class="s1" src="/demo/home-hr.webp" alt=""><img class="s2" src="/demo/home-phone.webp" alt="">'}</div></div>
       <div class="powered" style="border-color:rgba(255,255,255,.12)"><span style="color:#bdbbb5">POWERED BY</span><img src="devx-logo-light.png" alt="DevX Technologies"></div>
     </aside>
     <form class="login-form" id="lf">
@@ -163,12 +166,12 @@ function loginView() {
     try {
       const r = await api('/auth/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
       token = r.token; me = r.user;
-      localStorage.setItem('wasl_token', token); localStorage.setItem('wasl_user', JSON.stringify(me));
-      shell();
+      localStorage.setItem('wasl_token', token); localStorage.setItem('wasl_user', JSON.stringify(me)); sessionStorage.removeItem('wasl_asked');
+      shell(); askPending();
     } catch (err) { $('#le').textContent = err.message; }
   };
 }
-function signOut() { window.waslFace?.reset(); apiCache.clear(); token = null; me = null; localStorage.removeItem('wasl_token'); localStorage.removeItem('wasl_user'); loginView(); }
+function signOut() { sessionStorage.removeItem('wasl_asked'); window.waslFace?.reset(); apiCache.clear(); token = null; me = null; localStorage.removeItem('wasl_token'); localStorage.removeItem('wasl_user'); loginView(); }
 
 // ---------------- Pulse grid background ----------------
 const bg = { mx: -999, my: -999, raf: 0, rgb: accentRgb(), dark: document.documentElement.dataset.mode === 'dark' };
@@ -267,7 +270,7 @@ function shell() {
   document.body.classList.toggle('empmode', !isStaffUser());
     $('#root').innerHTML = `<div class="app ${isStaffUser() ? '' : 'emp'}">
   <header class="topbar"><div class="topbar-in">
-    <a class="brand" href="${isStaffUser() ? '/' : '/employee'}" aria-label="Wasl home"><span class="mark">W</span><span class="brand-txt"><b>Wasl</b><span class="by">by <img src="devx-logo-dark.png" alt="DevX Technologies"></span></span></a>
+    <a class="brand" href="${isStaffUser() ? '/' : '/employee'}" aria-label="Wasl home">${MARK}<span class="brand-txt"><b>Wasl</b><span class="by">by <img src="devx-logo-dark.png" alt="DevX Technologies"></span></span></a>
     ${navHtml(SH)}<button class="iconbtn menubtn" id="menuBtn" aria-label="Open menu" aria-controls="sidenav" aria-expanded="false">${icon('M4 7h16M4 12h16M4 17h16', 20)}</button><div class="page-title">${esc(t(cur))}</div>
     <div class="actions">
       <div style="position:relative"><button class="iconbtn" id="bell" aria-label="Notifications" title="Notifications">${icon('M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0', 18)}<span id="bellCt" class="ct" hidden></span></button>
@@ -347,30 +350,27 @@ const pill = (cls, txt) => `<span class="pill ${cls}">${esc(txt)}</span>`;
 // ---------------- Views ----------------
 const views = {
   async dash() {
-    const pay = seesPay(); const opt = (p) => api(p).catch(() => null);
+    const pay = seesPay(); const opt = (p) => api(p).catch(() => null); const prefsReady = loadPrefs();
     const [d, ap, emps, ws, runs, fine] = await Promise.all([api('/dashboard'), opt('/approvals?count=1'), api('/employees?status=active'), opt('/workspace'), pay ? opt('/payroll/runs') : null, pay ? opt('/fines?days=90') : null]);
     const k = (f) => (f >= 100000000 ? `${Math.round(f / 100000)}k` : AED0(f));
     const first = (me.name || '').split(' ')[0]; const today = new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' });
     const todo = d.actions.filter((a) => a.go !== 'approvals'); const stat = (v, l, sub, m, cls = '') => `<button class="panel stat tap" data-go="${m}"><div class="v num ${cls}">${v}</div><span class="lbl">${l}</span><div class="d">${sub}</div></button>`;
-    V(`<div class="eyebrow">${esc(today)}</div><h1>Good day, <em>${esc(first)}</em></h1>
-    ${briefHtml(ap, d)}<div id="todoSlot"></div><div id="commSlot"></div><div id="partySlot"></div>
-    <div class="grid ${fine ? 'g3' : ''} homework"><div class="panel ${fine ? 'span2' : ''}"><h2>Needs attention</h2><div class="list">
-      ${todo.length ? todo.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}</div></div>${fine ? fineCardHtml(fine) : ''}</div>
-    <div class="grid ${d.scope === 'team' ? 'g3' : 'g4'}" style="margin-top:16px">
-      ${d.scope === 'team' ? `${stat(d.headcount, 'People in your team', 'Everyone who reports to you', 'emp')}${stat(d.pendingLeave, 'Leave requests waiting', 'For your decision', 'approvals')}${stat(d.expiringCount, 'Documents expiring', 'In the next 30 days', 'docs', d.expiringCount ? 'warn' : '')}`
-        : `${stat(d.headcount, 'Active employees', `${d.nationals} UAE nationals`, 'emp')}${stat(d.lastRun ? k(d.lastRun.totals?.netFils || 0) : '—', 'Latest net payroll · AED', d.lastRun ? `${fmtMonth(d.lastRun.period)} · ${esc(d.lastRun.status.replace('_', ' '))}` : 'No payroll yet', 'pay')}${stat(d.expiringCount, 'Documents expiring', 'In the next 30 days', 'docs', d.expiringCount ? 'warn' : '')}${stat(k(d.exposureFils), 'Emiratisation charge · AED a month', d.exposureFils ? 'Because of unfilled roles' : 'Target met', 'emi', d.exposureFils ? 'bad' : '')}`}
-    </div>
-    ${ws ? workspaceHtml(ws, false) : ''}
-    <div class="grid ${runs ? 'g3' : ''}" style="margin-top:16px">
-      ${runs ? `<div class="panel span2"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    const team = d.scope === 'team'; const part = ws ? workspaceParts(ws, false) : {}; const S3 = [3, 4, 6]; const again = () => views.dash().catch(fail);
+    const widgets = [newsWidget, actionsWidget,
+      W('attention', 'Needs attention', fine ? 8 : 12, `<div class="panel"><h2>Needs attention</h2><div class="list">${todo.length ? todo.map((a) => `<div class="row"><span class="sev" style="background:var(--${sevVar(a.severity)})"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-go="${a.go}">Open</button></div>`).join('') : '<div class="empty">Nothing needs attention right now.</div>'}</div></div>`),
+      ...(fine ? [W('fine', 'Fine meter', 4, fineCardHtml(fine), [4, 6])] : []),
+      W('people', team ? 'People in your team' : 'Active employees', team ? 4 : 3, team ? stat(d.headcount, 'People in your team', 'Everyone who reports to you', 'emp') : stat(d.headcount, 'Active employees', `${d.nationals} UAE nationals`, 'emp'), S3),
+      team ? W('leavewait', 'Leave requests waiting', 4, stat(d.pendingLeave, 'Leave requests waiting', 'For your decision', 'approvals'), S3) : W('netpay', 'Latest net payroll', 3, stat(d.lastRun ? k(d.lastRun.totals?.netFils || 0) : '—', 'Latest net payroll · AED', d.lastRun ? `${fmtMonth(d.lastRun.period)} · ${esc(d.lastRun.status.replace('_', ' '))}` : 'No payroll yet', 'pay'), S3),
+      W('expiring', 'Documents expiring', team ? 4 : 3, stat(d.expiringCount, 'Documents expiring', 'In the next 30 days', 'docs', d.expiringCount ? 'warn' : ''), S3),
+      ...(team ? [] : [W('emicharge', 'Emiratisation charge', 3, stat(k(d.exposureFils), 'Emiratisation charge · AED a month', d.exposureFils ? 'Because of unfilled roles' : 'Target met', 'emi', d.exposureFils ? 'bad' : ''), S3)]),
+      ...(ws ? [W('tasks', 'My tasks', 4, part.tasks, undefined, () => wireWorkspace(false, again)), W('calendar', 'Calendar', 4, part.calendar), W('hours', 'Average hours per person', 4, part.hours)] : []),
+      ...(runs ? [W('paytrend', 'Net payroll', 8, `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div><h2 style="margin:0">Net payroll</h2><div style="color:var(--muted);font-size:13px">AED thousands</div></div>
         <div class="seg" id="rangeSeg" role="group" aria-label="Range"><button data-r="6">6 months</button><button data-r="12" class="on">12 months</button></div></div>
-        <div class="chart" id="chart"></div></div>` : ''}
-      <div class="panel"><h2>${d.scope === 'team' ? 'Your team by department' : 'People by team'}</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>
-    </div>`);
-    wireHome($('#view')); homeCard($('#commSlot')); todoCard($('#todoSlot')); partyCard($('#partySlot')); if (ws) wireWorkspace(false, () => views.dash().catch(fail));
-
-
+        <div class="chart" id="chart"></div></div>`, [6, 8, 12])] : []),
+      W('teams', team ? 'Your team by department' : 'People by team', runs ? 4 : 6, `<div class="panel"><h2>${team ? 'Your team by department' : 'People by team'}</h2><div id="deptCap" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:6px"></div><div id="depts" style="display:flex;flex-direction:column;gap:6px"></div></div>`),
+      partyWidget(runs ? 12 : 6)];
+    await prefsReady; drawHome({ top: `<div class="eyebrow">${esc(today)}</div><h1>Good day, <em>${esc(first)}</em></h1>${briefHtml(ap, d)}`, widgets, redraw: again }); wireHome($('#view'));
 
     // Interactive payroll trend
     const series = (runs || []).filter((r) => r.totals?.netFils).sort((a, b) => a.period.localeCompare(b.period)).map((r) => ({ p: r.period, v: r.totals.netFils / 100000 }));
@@ -407,7 +407,7 @@ const views = {
       svg.onmouseleave = () => { $('#hov').setAttribute('visibility', 'hidden'); tip.hidden = true; };
     };
     document.querySelectorAll('#rangeSeg button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#rangeSeg button').forEach((x) => x.classList.toggle('on', x === b)); drawChart(+b.dataset.r); }));
-    if (runs) drawChart(12);
+    if ($('#chart')) drawChart(12);
 
     // Team bars
     const byDept = {}; emps.forEach((e) => { const k2 = e.department || 'Other'; (byDept[k2] ||= []).push(e); });
@@ -419,6 +419,7 @@ const views = {
       $('#deptCap').textContent = `${name} · ${list.length} people${nat ? ` · ${nat} UAE national${nat > 1 ? 's' : ''}` : ''}`;
       document.querySelectorAll('#depts .bar').forEach((b) => b.classList.toggle('on', b.dataset.d === name));
     };
+    if (!$('#depts')) return;
     $('#depts').innerHTML = teams.map(([name, list]) => `<button class="bar" data-d="${esc(name)}"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${esc(name)}</span><span class="num" style="color:var(--muted)">${list.length}</span></div><div class="t"><i style="width:${(list.length / max) * 100}%"></i></div></button>`).join('');
     document.querySelectorAll('#depts .bar').forEach((b) => { b.onmouseenter = b.onfocus = b.onclick = () => showDept(b.dataset.d); });
     if (teams[0]) showDept(teams[0][0]);
@@ -493,7 +494,7 @@ const views = {
     </div><div id="sifOut"></div>
     <div class="grid g2" style="margin-top:16px">
       <div class="panel"><h2>Payslips</h2>
-        ${released ? `<p style="margin:0 0 12px;color:var(--muted)">Payslips are ready in English and Arabic. Everyone gets a message when you release them.</p><button class="btn pri" id="relSlips">Release payslips</button>` : '<p style="margin:0;color:var(--muted)">Payslips are ready once this payroll is approved.</p>'}
+        ${released ? `<p style="margin:0 0 12px;color:var(--muted)">Payslips are ready in English and Arabic. Everyone has a message and a card on their Home page.</p><button class="btn pri" id="relSlips">Send by email or WhatsApp too</button>` : '<p style="margin:0;color:var(--muted)">Payslips are ready once this payroll is approved.</p>'}
         <h2 style="margin-top:22px">Extra payment</h2>
         <form id="ocForm" class="form"><div class="field" style="grid-column:1/-1"><label class="lbl" for="ocTitle">Title</label><input id="ocTitle" placeholder="e.g. Eid bonus, missed overtime" required></div>
           <div class="field"><label class="lbl" for="ocEmp">Employee</label><select id="ocEmp">${emps.filter((e) => String(e.establishmentId) === String(est._id) && e.status !== 'exited').map((e) => `<option value="${e._id}">${esc(e.fullName)}</option>`).join('')}</select></div>
@@ -505,7 +506,7 @@ const views = {
     </div>`);
 
     wireMonth();
-    if ($('#relSlips')) $('#relSlips').onclick = async () => { try { const r2 = await api(`/payroll/runs/${run._id}/payslips/send`, { method: 'POST' }); toast(`Released ${r2.released} payslips${r2.channels.email || r2.channels.whatsapp ? ' (with email/WhatsApp)' : ''}`); } catch (e) { fail(e); } };
+    if ($('#relSlips')) $('#relSlips').onclick = async () => { try { const r2 = await api(`/payroll/runs/${run._id}/payslips/send`, { method: 'POST' }); toast(r2.channels.email || r2.channels.whatsapp ? `Sent ${r2.released} payslips` : 'Email and WhatsApp are not set up yet. Everyone already has the message in the app.'); } catch (e) { fail(e); } };
     $('#ocForm').onsubmit = async (e) => { e.preventDefault(); try { await api('/payroll/offcycle', { method: 'POST', body: { establishmentId: est._id, period, title: $('#ocTitle').value, items: [{ employeeId: $('#ocEmp').value, amount: $('#ocAmt').value }] } }); toast('Extra payment created. Send it for approval next.'); views.pay(); } catch (err) { fail(err); } };
     document.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = async () => { try { const r2 = await api(`/payroll/runs/${b.dataset.sub}/submit`, { method: 'POST' }); toast(r2.blocking ? `Blocked: ${r2.blocking} error(s)` : 'Sent for approval'); views.pay(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-appr]').forEach((b) => (b.onclick = async () => { try { await api(`/payroll/runs/${b.dataset.appr}/approve`, { method: 'POST' }); toast('Approved'); views.pay(); } catch (e) { fail(e); } }));
@@ -1162,44 +1163,33 @@ function wireClockCard(rec, refresh) {
 
 Object.assign(views, {
   async ehome() {
-    const h = await api('/me/home');
+    const prefsReady = loadPrefs(); const [h, ws] = await Promise.all([api('/me/home'), api('/me/workspace').catch(() => null)]); // tasks, calendar and hours are optional
     SITE = h.site;
     const first = h.profile.fullName.split(' ')[0];
-    const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dubai' });
+    const today = new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dubai' });
     const pays = h.payslips; const lastPay = pays.at(-1);
     const maxPay = Math.max(1, ...pays.map((p) => p.netFils));
     const an = h.balances.annual || {}; const annPct = an.entitlement ? Math.min(100, (an.remaining / an.entitlement) * 100) : 0;
-    V(`<div class="eyebrow">${esc(today)} · ${esc(h.profile.establishment || '')}</div>
-    <h1>Hello, <em>${esc(first)}</em></h1><p class="sub">${esc(h.profile.jobTitle || '')} · ${esc(h.profile.department || '')} · ${esc(h.profile.employeeNo)}</p>
-    <div id="faceSlot"></div><div id="todoSlot"></div><div id="commSlot"></div><div id="partySlot"></div><div id="phoneSlot"></div><div class="grid emp-top">
-      <div id="clockSlot">${clockCardHtml(h.today, h.shift, h.site)}</div>
-      <div class="panel"><h2>Quick actions</h2><div class="qa">
-${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New expense claim'], ['epay', 'Payslips'], ['eshift', 'My shifts'], ['etag', 'My ID card'], ['eask', 'Ask Wasl']]
-          
-          .map(([go2, label]) => `<button class="qa-btn" data-go="${go2}">${icon(ICONS[go2], 22)}<span>${label}</span></button>`).join('')}</div></div>
-    </div>
-    <div class="grid g4" style="margin-top:16px">
-      <div class="panel stat"><div class="v">${an.remaining ?? '—'}</div><span class="lbl">Annual leave left</span><div class="meter" style="margin-top:10px"><i style="width:${annPct}%"></i></div><div class="d">of ${an.entitlement ?? '—'} days</div></div>
-      <div class="panel stat"><div class="v">${h.balances.sick?.fullPayLeft ?? '—'}</div><span class="lbl">Full-pay sick days</span><div class="d">${h.balances.sick?.taken ?? 0} taken this year</div></div>
-      <div class="panel stat"><div class="v">${h.month.daysPresent}</div><span class="lbl">Days present this month</span><div class="d">${h.month.lateDays} late · ${h.month.hoursWorked} h worked</div></div>
-      <div class="panel stat"><div class="v num">${lastPay ? Math.round(lastPay.netFils / 100).toLocaleString('en-AE') : '—'}</div><span class="lbl">Last net pay · AED</span><div class="d">${lastPay ? esc(fmtMonth(lastPay.period)) : 'No payslip yet'}</div></div>
-    </div>
-    <div class="grid g3" style="margin-top:16px">
-      <div class="panel"><h2>Pay history</h2>${pays.length ? `<div class="paybars">${pays.map((p) => `<button class="paybar" data-ps="${p.runId}" title="${esc(fmtMonth(p.period))}: AED ${AED(p.netFils)}"><span class="num">${Math.round(p.netFils / 100000 * 10) / 10}k</span><i style="height:${Math.max(6, (p.netFils / maxPay) * 100)}%"></i><small>${esc(p.period.slice(5))}</small></button>`).join('')}</div><div class="xrow" style="margin-top:28px"><button class="btn sm pri" data-why="${lastPay.runId}">Explain my last payslip</button><span class="xmuted">or tap a bar to open it</span></div>` : '<div class="empty">Payslips appear here once HR releases them.</div>'}</div>
-      <div class="panel"><h2>Coming up</h2><div class="list">
+    const part = ws ? workspaceParts(ws, true) : {}; const S3 = [3, 4, 6]; const again = () => views.ehome().catch(fail); const tile = (v, l, sub, extra = '') => `<div class="panel stat"><div class="v num">${v}</div><span class="lbl">${l}</span>${extra}<div class="d">${sub}</div></div>`;
+    const widgets = [
+      W('clock', 'Clock in and out', 6, `<div id="clockSlot">${clockCardHtml(h.today, h.shift, h.site)}</div>`, [6, 8, 12], () => wireClockCard(h.today, again)), { ...actionsWidget, size: 6 }, newsWidget, partyWidget(4),
+      W('annual', 'Annual leave left', 3, tile(an.remaining ?? '—', 'Annual leave left', `of ${an.entitlement ?? '—'} days`, `<div class="meter" style="margin-top:10px"><i style="width:${annPct}%"></i></div>`), S3), W('sick', 'Full-pay sick days', 3, tile(h.balances.sick?.fullPayLeft ?? '—', 'Full-pay sick days', `${h.balances.sick?.taken ?? 0} taken this year`), S3),
+      W('present', 'Days present this month', 3, tile(h.month.daysPresent, 'Days present this month', `${h.month.lateDays} late · ${h.month.hoursWorked} h worked`), S3), W('lastpay', 'Last net pay', 3, tile(lastPay ? Math.round(lastPay.netFils / 100).toLocaleString('en-AE') : '—', 'Last net pay · AED', lastPay ? esc(fmtMonth(lastPay.period)) : 'No payslip yet'), S3),
+      ...(ws ? [W('tasks', 'My tasks', 4, part.tasks, undefined, () => wireWorkspace(true, again)), W('calendar', 'Calendar', 4, part.calendar), W('hours', 'My working hours', 4, part.hours)] : []),
+      W('payhist', 'Pay history', 4, `<div class="panel"><h2>Pay history</h2>${pays.length ? `<div class="paybars">${pays.map((p) => `<button class="paybar" data-ps="${p.runId}" title="${esc(fmtMonth(p.period))}: AED ${AED(p.netFils)}"><span class="num">${Math.round(p.netFils / 100000 * 10) / 10}k</span><i style="height:${Math.max(6, (p.netFils / maxPay) * 100)}%"></i><small>${esc(p.period.slice(5))}</small></button>`).join('')}</div><div class="xrow" style="margin-top:28px"><button class="btn sm pri" data-why="${lastPay.runId}">Explain my last payslip</button><span class="xmuted">or tap a bar to open it</span></div>` : '<div class="empty">Payslips appear here once HR releases them.</div>'}</div>`),
+      W('upcoming', 'Coming up', 4, `<div class="panel"><h2>Coming up</h2><div class="list">
         ${h.upcomingLeave.map((l) => `<div class="row"><span class="sev" style="background:var(--accent)"></span><div class="grow">${esc(l.type)} leave<div style="font-size:12px;color:var(--muted)">${fmtRange(l.startDate, l.endDate)}</div></div>${statusPill(l.status)}</div>`).join('')}
         ${h.holidays.map((x) => `<div class="row"><span class="sev" style="background:var(--ok)"></span><div class="grow">${esc(x.name)}<div style="font-size:12px;color:var(--muted)">${esc(fmtDate(x.date))}${x.estimated ? ' · expected date' : ''}</div></div>${pill('p-ok', 'Public holiday')}</div>`).join('')}
-      </div></div>
-      <div class="panel"><h2>My documents</h2><div class="list">
+      </div></div>`),
+      W('mydocs', 'My documents', 4, `<div class="panel"><h2>My documents</h2><div class="list">
         ${h.documents.length ? h.documents.map((d) => `<div class="row"><div class="grow">${esc(DOC_LABEL[d.docType] || d.docType)}<div style="font-size:12px;color:var(--muted)">Expires ${fmtDate(d.expiryDate)}</div></div>${pill(d.daysLeft < 0 ? 'p-bad' : d.daysLeft <= 30 ? 'p-warn' : 'p-ok', d.daysLeft < 0 ? 'Expired' : `${d.daysLeft} days`)}</div>`).join('') : '<div class="empty">No documents on file.</div>'}
-      </div></div>
-    </div>
-    <div class="panel" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">My requests</h2><button class="btn sm" data-go="ereq">New request</button></div>
-      <div class="list" style="margin-top:6px">${h.requests.length ? h.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}</div></div>${statusPill(x.status)}</div>`).join('') : '<div class="empty">No requests yet.</div>'}</div></div>`);
-    wireClockCard(h.today, () => views.ehome().catch(fail));
-    window.waslFace?.mountCard(document.getElementById('faceSlot'), { onlyIfMissing: true }); homeCard(document.getElementById('commSlot')); todoCard(document.getElementById('todoSlot')); partyCard(document.getElementById('partySlot')); phoneCard(document.getElementById('phoneSlot'));
+      </div></div>`),
+      W('myreq', 'My requests', 12, `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">My requests</h2><button class="btn sm" data-go="ereq">New request</button></div>
+      <div class="list" style="margin-top:6px">${h.requests.length ? h.requests.map((x) => `<div class="row"><div class="grow">${esc(KIND_LABEL[x.kind] || x.kind)}${x.letterType ? ` · ${esc(LETTER_LABEL[x.letterType] || x.letterType)}` : ''}<div style="font-size:12px;color:var(--muted)">${esc(x.reference || '')} · ${fmtDate(x.createdAt)}</div></div>${statusPill(x.status)}</div>`).join('') : '<div class="empty">No requests yet.</div>'}</div></div>`),
+    ];
+    await prefsReady; drawHome({ top: `<div class="eyebrow">${esc(today)} · ${esc(h.profile.establishment || '')}</div><h1>Hello, <em>${esc(first)}</em></h1><p class="sub">${esc(h.profile.jobTitle || '')} · ${esc(h.profile.department || '')} · ${esc(h.profile.employeeNo)}</p>`, widgets, redraw: again, forYou: { payslips: pays, pulse: ws && !ws.pulseToday } }); phoneCard($('#phoneSlot'));
     document.querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => explainSheet(b.dataset.why)));
-    document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+    document.querySelectorAll('#hw [data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
     document.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => openHtml(`/me/payslips/${b.dataset.ps}`)));
   },
 
@@ -1250,7 +1240,7 @@ ${[['eleave', 'Ask for leave'], ['ereq', 'Ask for a letter'], ['eclaims', 'New e
     V(`<div class="eyebrow">${esc(me.name)}</div><h1>${esc(t('etag'))}</h1>
     <p class="sub">Show this card at a site tablet or to your supervisor. The code is signed for your company, so it can't be copied to another person's record.</p>
     <div class="idcard">
-      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(tg.establishment || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
+      <div class="idcard-top">${MARK}<div><b>${esc(tg.establishment || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
       <div class="idcard-body">
         <div class="idcard-av">${esc(ini(tg.fullName))}</div>
         <div style="min-width:0"><div class="idcard-name">${esc(tg.fullName)}</div>${tg.fullNameAr ? `<div dir="rtl" style="color:var(--soft)">${esc(tg.fullNameAr)}</div>` : ''}
@@ -1536,7 +1526,7 @@ ${d.payHidden ? '' : `      <div class="panel"><h2>Pay &amp; bank</h2>${kv([['Ba
     const { default: qrcode } = await import('./vendor/qrcode.mjs');
     const q = qrcode(0, 'M'); q.addData(d.tagToken); q.make();
     put(`<div class="idcard">
-      <div class="idcard-top"><span class="mark">W</span><div><b>${esc(d.establishment?.name || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
+      <div class="idcard-top">${MARK}<div><b>${esc(d.establishment?.name || '')}</b><small>EMPLOYEE ID CARD · بطاقة الموظف</small></div></div>
       <div class="idcard-body"><div class="idcard-av">${esc(ini(e.fullName))}</div><div style="min-width:0"><div class="idcard-name">${esc(e.fullName)}</div>${e.fullNameAr ? `<div dir="rtl" style="color:var(--soft);text-align:start">${esc(e.fullNameAr)}</div>` : ''}<div style="color:var(--muted);font-size:14px;margin-top:4px">${esc(e.jobTitle || '')} · ${esc(e.department || '')}</div></div></div>
       <div class="idcard-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: 'Employee tag QR code' })}</div>
       <div class="idcard-foot"><div><span class="lbl">Employee no.</span><b class="num">${esc(e.employeeNo)}</b></div><div><span class="lbl">Joined</span><b class="num">${fmtDate(e.joinDate)}</b></div><div><span class="lbl">Nationality</span><b>${esc(e.nationality || '')}</b></div></div>
@@ -1831,22 +1821,23 @@ async function ereflectView() {
 }
 
 // ---- Tasks / calendar / hours widgets (dashboard + employee home) ----
-function workspaceHtml(ws, self) {
+/** One Home widget. */
+const W = (id, name, size, html, sizes = [4, 6, 8, 12], wire) => ({ id, name, size, sizes, html: () => html, wire });
+const partyWidget = (size) => ({ id: 'party', name: 'Birthdays & anniversaries', size, sizes: [4, 6, 8, 12], html: () => '', wire: async (el) => { await partyCard(el); if (!el.innerHTML && !document.body.classList.contains('hw-editing')) el.hidden = true; } });
+function workspaceParts(ws, self) {
   const t0 = new Date(`${ws.date}T00:00:00Z`); const dow = t0.getUTCDay();
   const week = Array.from({ length: 7 }, (_, i) => { const x = new Date(t0); x.setUTCDate(t0.getUTCDate() - dow + i); return x.toISOString().slice(0, 10); });
   const maxH = Math.max(9, ...ws.hours.map((h) => h.hours));
   const open = ws.tasks.filter((x) => !x.done).length;
-  return `<div class="grid g3 ws" style="margin-top:16px">
-    <div class="panel"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0">My tasks</h2><span class="lbl">${open} active</span></div>
+  return { tasks: `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0">My tasks</h2><span class="lbl">${open} active</span></div>
       <div class="tasks" style="margin-top:10px">${ws.tasks.map((x) => `<label class="task ${x.done ? 'done' : ''}"><input type="checkbox" data-task="${x._id}" ${x.done ? 'checked' : ''}><span class="tk"></span><span class="tt">${esc(x.title)}</span>${x.done ? '' : dueLabel(x.dueDate)}</label>`).join('') || '<div class="empty">No tasks. Enjoy the calm.</div>'}</div>
-      <form class="addtask" id="taskForm"><label class="sr" for="taskIn">New task</label><input id="taskIn" placeholder="Add a task…" maxlength="160"><button class="btn sm" type="submit">Add</button></form></div>
-    <div class="panel"><h2>${esc(new Date(`${ws.date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }))}</h2>
+      <form class="addtask" id="taskForm"><label class="sr" for="taskIn">New task</label><input id="taskIn" placeholder="Add a task…" maxlength="160"><button class="btn sm" type="submit">Add</button></form></div>`,
+    calendar: `<div class="panel"><h2>${esc(new Date(`${ws.date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }))}</h2>
       <div class="weekstrip">${week.map((x) => `<div class="wd ${x === ws.date ? 'on' : ''}"><small>${new Date(`${x}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</small><b>${Number(x.slice(8))}</b>${ws.events.some((e) => e.date === x) ? '<i></i>' : ''}</div>`).join('')}</div>
-      <div class="list" style="margin-top:8px">${ws.events.slice(0, 5).map((e) => `<div class="row evt"><span class="evd"><b>${Number(e.date.slice(8))}</b><small>${new Date(`${e.date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}</small></span><div class="grow"><b style="font-weight:500">${esc(e.title)}</b><div style="font-size:12px;color:var(--muted)">${esc(e.detail || '')}</div></div><span class="num" style="font-size:12.5px;color:var(--muted)">${esc(e.start || '')}${e.end && e.end !== e.start ? `–${esc(e.end)}` : ''}</span></div>`).join('') || '<div class="empty">Nothing scheduled.</div>'}</div></div>
-    <div class="panel"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0">${self ? 'My working hours' : 'Average hours per person'}</h2><span class="lbl">Last 7 days</span></div>
+      <div class="list" style="margin-top:8px">${ws.events.slice(0, 5).map((e) => `<div class="row evt"><span class="evd"><b>${Number(e.date.slice(8))}</b><small>${new Date(`${e.date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}</small></span><div class="grow"><b style="font-weight:500">${esc(e.title)}</b><div style="font-size:12px;color:var(--muted)">${esc(e.detail || '')}</div></div><span class="num" style="font-size:12.5px;color:var(--muted)">${esc(e.start || '')}${e.end && e.end !== e.start ? `–${esc(e.end)}` : ''}</span></div>`).join('') || '<div class="empty">Nothing scheduled.</div>'}</div></div>`,
+    hours: `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0">${self ? 'My working hours' : 'Average hours per person'}</h2><span class="lbl">Last 7 days</span></div>
       <div class="hours">${ws.hours.map((h) => `<div class="hcol" title="${esc(`${h.date}: ${h.hours} h${self ? '' : ` · ${h.people} people`}`)}"><span class="num">${h.hours ? h.hours : ''}</span><div class="htrack"><i style="height:${(h.hours / maxH) * 100}%"></i></div><small>${esc(h.weekday)}</small></div>`).join('')}</div>
-      <div class="hscale"><span>0h</span><span>${Math.round(maxH / 2)}h</span><span>${maxH}h</span></div></div>
-  </div>`;
+      <div class="hscale"><span>0h</span><span>${Math.round(maxH / 2)}h</span><span>${maxH}h</span></div></div>` };
 }
 function wireWorkspace(self, reload) {
   const base = self ? '/me/tasks' : '/tasks';
@@ -1854,19 +1845,6 @@ function wireWorkspace(self, reload) {
   const f = $('#taskForm'); if (f) f.onsubmit = async (ev) => { ev.preventDefault(); const v = $('#taskIn').value.trim(); if (!v) return; try { await api(base, { method: 'POST', body: { title: v } }); toast('Task added'); reload(); } catch (err) { fail(err); } };
 }
 
-// Tasks, calendar and hours sit under the employee's clock card
-const baseEhome = views.ehome;
-views.ehome = async () => {
-  await baseEhome();
-  try {
-    const ws = await api('/me/workspace');
-    const box = document.createElement('div'); box.innerHTML = workspaceHtml(ws, true);
-    const stats = document.querySelector('#view .grid.g4'); stats.parentNode.insertBefore(box, stats.nextSibling);
-    if (!ws.pulseToday) { const n = document.createElement('div'); n.className = 'panel nudge'; n.innerHTML = `<div><b>How are you this week?</b><div style="font-size:13px;color:var(--muted)">Private. It takes 20 seconds.</div></div><button class="btn sm" data-go="ereflect">Answer</button>`; box.prepend(n); n.querySelector('[data-go]').onclick = () => go('ereflect'); }
-    translateTree(box, L); animateView(box);
-    wireWorkspace(true, () => views.ehome().catch(fail));
-  } catch { /* widgets are optional */ }
-};
 Object.assign(views, { away: () => awayView(false), eaway: () => awayView(true), ats: atsView, reflect: reflectView, ereflect: ereflectView });
 
 const askWasl = (q) => { if (isStaffUser()) agent(q); else { pendingQuestion = q; if (cur === 'eask') views.eask(); else go('eask'); } };
@@ -1876,10 +1854,10 @@ const SH = { ask: askWasl, openEmployee: (id) => openEmployee(id), translate: (e
 const tenantId = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).tid; } catch { return ''; } };
 window.waslFace?.init({ api, toast, esc });
 const CTX = { views, ICONS, T, t, api, V, esc, AED, toast, fail, has, pill, sheetForm, icon, ini, fileToBase64, openFile, openPdf: openFile, kv, currentEst, go, lang: () => L, day: fmtDate, month: fmtMonth, range: fmtRange, ests: () => ESTS, tenantId, badges: () => loadBadges(SH), old: canon, takeQuestion: () => { const q = pendingQuestion; pendingQuestion = ''; return q; }, translate: (el) => translateTree(el, L) };
-installExt(CTX); installHub(CTX); installCommunity({ ...CTX, raw: rawApi, blobUrl, cur: () => cur, signedIn: () => !!token && !!document.getElementById('gnav') }); window.waslPulse = pulse;
+installExt(CTX); installHub(CTX); { const tr = (x) => (L === 'ar' ? toArabic(x) || x : x); installHome({ ...CTX, tr, staff: () => isStaffUser(), wireFiles }); installYearly({ ...CTX, blobUrl }); } installCommunity({ ...CTX, raw: rawApi, blobUrl, cur: () => cur, signedIn: () => !!token && !!document.getElementById('gnav') }); window.waslPulse = pulse;
 { const X = { ...CTX, cur: () => cur }; installWork(X); installDesk(X); installGrowth(X); installPhone({ ...X, signedIn: () => !!token, staff: () => isStaffUser() }); }
 
-window.addEventListener('hashchange', () => { const m = canon(location.hash.slice(1)); if (token && mods().includes(m) && m !== cur) { cur = m; shell(); } });
+window.addEventListener('hashchange', () => { const m = canon(location.hash.slice(1)); if (token && mods().includes(m) && (m !== cur || sessionStorage.getItem('wasl_open'))) { cur = m; shell(); } });
 
 // Phones: give every table cell a data-label from its column header so tables can reflow into readable cards.
 (() => {
@@ -1895,4 +1873,4 @@ window.addEventListener('hashchange', () => { const m = canon(location.hash.slic
 // Anything drawn after the page itself (live figures, sheets, cards) is put into Arabic too
 new MutationObserver((list) => { if (L !== 'ar') return; for (const m of list) for (const n of m.addedNodes) { if (n.nodeType === 1) translateTree(n, L); else if (n.nodeType === 3 && m.target.nodeType === 1 && m.target.childNodes.length === 1) translateTree(m.target, L); } }).observe(document.body, { childList: true, subtree: true });
 startBackground();
-token ? shell() : loginView();
+if (token) { shell(); setTimeout(askPending, 600); } else loginView();

@@ -1,3 +1,4 @@
+import { payslipsReady } from '../lib/notify.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -272,6 +273,7 @@ r.post('/payroll/runs/:id/approve', requireRole('payroll_checker'), ah(async (re
   Object.assign(run, { status: 'approved', checkerId: req.user.id, approvedAt: new Date(), locked: true });
   await run.save();
   await audit(req, 'payroll.approve', 'PayrollRun', run._id, { status: 'pending_approval' }, { status: 'approved' });
+  await payslipsReady(run).catch((e) => console.warn('payslip notice:', e.message)); // never blocks the approval
   res.json(run);
 }));
 
