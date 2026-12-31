@@ -9,8 +9,8 @@ import { authenticate, requireRole, restrictEmployees, audit, ah } from '../../m
 import { channels } from '../../lib/notify.js';
 import { toCsv } from '../lib/payrollPlus.js';
 import { ackPdf } from '../lib/pdfDocs.js';
-import { REACTIONS, isFor, audienceQuery, audienceLabel, directKey, whyNotPost, preview, textHash, cleanStrokes } from '../lib/community.js';
-import { tellEmployee } from '../lib/tell.js';
+import { REACTIONS, isFor, taggedIn, audienceQuery, audienceLabel, directKey, whyNotPost, preview, textHash, cleanStrokes } from '../lib/community.js';
+import { tellEmployee, tellUser } from '../lib/tell.js';
 import { pushMessage } from '../lib/push.js';
 import { ask } from './desk.js';
 import { STILL_HERE, peopleFor, announce, askToSign, unsignedFor, loginsOf } from '../lib/communityJobs.js';
@@ -37,7 +37,7 @@ function showPost(a, req, mine) {
     _id: a._id, title: a.title, titleAr: a.titleAr, body: a.body, bodyAr: a.bodyAr, kind: a.kind, eventAt: a.eventAt, pinned: !!a.pinned, urgent: !!a.urgent, by: a.publishedByName || 'HR', at: a.publishedAt, scheduled: a.publishedAt > new Date(),
     file: fileInfo(a.file), read: (a.readBy || []).some((x) => same(x, me)), forMe: mine, to: audienceLabel(a), allowComments: a.allowComments !== false,
     reactions: REACTIONS.map((e) => ({ emoji: e, n: count[e] || 0, mine: (a.reactions || []).some((x) => x.emoji === e && same(x.userId, me)) })),
-    comments: (a.comments || []).map((c) => ({ _id: c._id, name: c.name, text: c.text, at: c.at, canRemove: hr || same(c.userId, me) })),
+    comments: (a.comments || []).map((c) => ({ _id: c._id, name: c.name, text: c.text, at: c.at, tags: (c.mentions || []).map((m) => ({ name: m.name, me: same(m.userId, me) })), canRemove: hr || same(c.userId, me) })),
     poll: a.poll?.options?.length ? { question: a.poll.question, total: votes.length, mine: my?.option || null, options: a.poll.options.map((o) => ({ id: o.id, text: o.text, n: votes.filter((v) => v.option === o.id).length })) } : null,
     ...(hr ? { reads: (a.readBy || []).filter((x) => !same(x, a.publishedBy)).length, audience: { audience: a.audience, departments: a.departments?.length ? a.departments : a.department ? [a.department] : [], employeeIds: a.employeeIds } } : {}),
   };
@@ -58,10 +58,19 @@ r.post('/me/community/posts/:id/vote', ah(async (req, res) => {
   const { option } = z.object({ option: z.string().max(10) }).parse(req.body); const a = await findPost(req); if (!a.poll?.options?.some((o) => o.id === option)) throw fail(400, 'Choose one of the answers.');
   a.poll.votes = a.poll.votes.filter((v) => !same(v.userId, req.user.id)); a.poll.votes.push({ userId: req.user.id, option }); await a.save(); res.json(showPost(a.toObject(), req, true));
 }));
+/** Who can be tagged under a post: people with an app login who can see it, and HR. */
+async function taggable(a, meId) {
+  const users = (await User.find({ active: { $ne: false }, _id: { $ne: meId } }).select('name roles employeeId active').populate('employeeId', 'fullName jobTitle department establishmentId status').lean());
+  return users.filter((u) => card(u).here && (isHr(u) || isFor(a, u.employeeId))).map((u) => { const c = card(u); return { userId: c.userId, name: c.name, jobTitle: c.jobTitle, department: c.department }; }).sort((x, y) => x.name.localeCompare(y.name));
+}
+r.get('/me/community/posts/:id/people', ah(async (req, res) => { const a = await findPost(req); if (a.allowComments === false) throw fail(400, 'Comments are off for this announcement.'); res.json(await taggable(a, req.user.id)); }));
 r.post('/me/community/posts/:id/comments', sendLimit, ah(async (req, res) => {
-  const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(req.body); const a = await findPost(req);
+  const { text, tags } = z.object({ text: z.string().trim().min(1).max(1000), tags: z.array(oid).max(20, 'You can tag up to 20 people in one comment.').default([]) }).parse(req.body); const a = await findPost(req);
   if (a.allowComments === false) throw fail(400, 'Comments are off for this announcement.'); if (a.comments.length >= 500) throw fail(400, 'This announcement has reached 500 comments.');
-  a.comments.push({ userId: req.user.id, name: req.user.name, text, at: new Date() }); await a.save(); res.status(201).json(showPost(a.toObject(), req, true));
+  const mentions = tags.length ? taggedIn(text, tags, await taggable(a, req.user.id)) : [];
+  a.comments.push({ userId: req.user.id, name: req.user.name, text, mentions, at: new Date() }); await a.save(); const cid = a.comments.at(-1)._id;
+  for (const m of mentions) await tellUser(m.userId, { title: `${req.user.name} mentioned you in a comment`, body: `${a.title}: “${preview({ text })}”`, link: `#community/${a._id}`, key: `tag:${cid}` });
+  res.status(201).json(showPost(a.toObject(), req, true));
 }));
 r.delete('/me/community/posts/:id/comments/:cid', ah(async (req, res) => {
   const a = await findPost(req); const c = a.comments.id(req.params.cid); if (!c) throw fail(404, 'Comment not found'); const own = same(c.userId, req.user.id); if (!own && !isHr(req.user)) throw fail(403, 'You can only remove your own comments.');

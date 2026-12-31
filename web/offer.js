@@ -1,4 +1,5 @@
 // Candidate offer page: /offer.html#<tenantId>/<token> — review, download, upload documents, sign or decline.
+import { MARK } from './brand.js';
 import { applyTheme } from './ext.js';
 applyTheme();
 const $ = (s) => document.querySelector(s);
@@ -14,7 +15,7 @@ async function render() {
   try { o = await call(''); } catch (e) { $('#app').innerHTML = `<div class="pcard"><h1>Offer unavailable</h1><p class="pmuted">${esc(e.message)}</p></div>`; return; }
   const total = o.basicFils + o.housingFils + o.transportFils + (o.otherFils || 0);
   const signed = o.status === 'signed'; const closed = ['declined', 'withdrawn', 'expired'].includes(o.status);
-  $('#app').innerHTML = `<div class="pbrand"><span class="mark">W</span><b>${esc(o.company)}</b><span class="pmuted" dir="rtl">${esc(o.companyAr || '')}</span></div>
+  $('#app').innerHTML = `<div class="pbrand">${MARK}<b>${esc(o.company)}</b><span class="pmuted" dir="rtl">${esc(o.companyAr || '')}</span></div>
   <div class="pcard"><h1>Offer of employment</h1><p class="pmuted">For ${esc(o.candidateName)} · ${esc(o.jobTitle)} · start ${new Date(o.startDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <div class="pgrid"><div><b>AED ${AED(total)}</b><span>Total monthly</span></div><div><b>AED ${AED(o.basicFils)}</b><span>Basic</span></div><div><b>AED ${AED(o.housingFils)}</b><span>Housing</span></div><div><b>AED ${AED(o.transportFils)}</b><span>Transport</span></div><div><b>${o.probationMonths} months</b><span>Probation</span></div><div><b>${o.noticeDays} days</b><span>Notice</span></div></div>
     <p class="pmuted">${esc(o.visaType || '')}${o.expiresAt && !signed ? ` · Valid until ${new Date(o.expiresAt).toLocaleDateString('en-GB')}` : ''}</p>

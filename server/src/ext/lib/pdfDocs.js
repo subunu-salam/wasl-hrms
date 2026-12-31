@@ -140,6 +140,24 @@ export function certificatePdf({ course: c, record: x, employee: e, establishmen
   footer(d, { ...seal, est, issuedBy: 'Training', issuedAt: x.passedAt }); return d.toBuffer();
 }
 
+/** The yearly report: key numbers on top, then every table with last year beside it. */
+export function yearlyPdf({ report: r, sections, forWho, establishment: est, seal, issuedBy }) {
+  const d = new PdfDoc({ title: `Yearly report ${r.year}` }); header(d, est, `Yearly report ${r.year}`, `التقرير السنوي ${r.year}`); const W = d.W - 80; const bottom = d.H - 56; let y = 126;
+  d.text(40, y, `${forWho} · ${fmt(r.span.from)} to ${fmt(r.span.to)}`, { size: 9.5, color: MUTED, maxWidth: W }); y += 18;
+  const big = [['People', r.people.end], ['Joined', r.people.joined], ['Left', r.people.left], r.pay ? ['Paid to staff, AED', Math.round(r.pay.netFils / 100).toLocaleString('en-AE')] : ['Hours worked', r.time.hours.toLocaleString('en-AE')], ['On time', r.time.onTimePct == null ? '–' : `${r.time.onTimePct}%`]]; const w = (W - 4 * 8) / 5;
+  big.forEach(([k, v], i) => { const x = 40 + i * (w + 8); d.rect(x, y, w, 52, { fill: '#eef3f1' }); d.text(x + 10, y + 18, k, { size: 7.5, color: MUTED, maxWidth: w - 16 }); d.text(x + 10, y + 40, v, { size: 15, bold: true, maxWidth: w - 16 }); }); y += 72;
+  const chart = (title, ar, points, show) => { if (points.length < 2) return; const h = 74; d.text(40, y + 10, title, { size: 11, bold: true }); d.text(d.W - 40, y + 10, ar, { size: 11, bold: true, align: 'right' }); y += 20; const max = Math.max(1, ...points.map((p) => p.v)); const bw = W / 12; points.forEach((p) => { const i = Number(p.month.slice(5)) - 1; const bh = Math.max(1, (p.v / max) * h); d.rect(40 + i * bw + 6, y + 12 + h - bh, bw - 12, bh, { fill: ACCENT }); d.text(40 + i * bw + bw / 2, y + 8 + h - bh, show(p.v), { size: 6.5, align: 'center', color: MUTED }); d.text(40 + i * bw + bw / 2, y + h + 23, new Date(`${p.month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), { size: 7, align: 'center', color: MUTED }); }); y += h + 42; };
+  chart('People each month', 'عدد الموظفين كل شهر', r.people.months.map((m) => ({ month: m.month, v: m.n })), (v) => String(v)); if (r.pay) chart('Paid each month, AED thousands', 'المدفوع كل شهر، ألف درهم', r.pay.months.map((m) => ({ month: m.month, v: m.netFils })), (v) => String(Math.round(v / 100000)));
+  for (const s of sections.filter((x) => !x.title.startsWith('Paid each month'))) {
+    const two = s.rows.some((x) => x[2] !== ''); const head = () => { d.rect(40, y, W, 20, { fill: '#eef3f1' }); d.text(48, y + 14, s.title, { size: 9.5, bold: true }); d.text(48 + d.width(s.title, 9.5) + 12, y + 14, s.ar, { size: 9, color: MUTED }); d.text(d.W - 48 - (two ? 100 : 0), y + 14, String(r.year), { size: 9, bold: true, align: 'right' }); if (two) d.text(d.W - 48, y + 14, String(r.year - 1), { size: 9, color: MUTED, align: 'right' }); y += 20; };
+    if (y + 20 + Math.min(4, s.rows.length) * 19 > bottom) { d.page(); y = 50; } head();
+    for (const [k, a, b] of s.rows) { if (y + 19 > bottom) { d.page(); y = 50; head(); } d.text(48, y + 13, k, { size: 9, maxWidth: W - 230 }); d.text(d.W - 48 - (two ? 100 : 0), y + 13, a, { size: 9, bold: true, align: 'right' }); if (two) d.text(d.W - 48, y + 13, b, { size: 9, color: MUTED, align: 'right' }); y += 19; d.line(40, y, d.W - 40, y, { color: '#edf0ef' }); } y += 16;
+  }
+  if (y + 96 > d.H - 20) { d.page(); y = 50; } if (!r.span.whole && r.last) { d.text(40, y + 6, `${r.year - 1} covers the same days of the year, so the two can be compared.`, { size: 8, color: MUTED }); y += 16; }
+  d.qr(d.W - 104, y + 4, seal.verifyUrl || seal.code, 60); d.text(40, y + 20, `Made by ${issuedBy} on ${fmt(new Date())}`, { size: 8.5 }); d.text(40, y + 34, `Verification code: ${seal.code}`, { size: 8, color: MUTED }); d.text(40, y + 46, 'Scan the code to confirm this report came from Wasl.', { size: 7.5, color: MUTED });
+  return d.toBuffer();
+}
+
 /** Signature record for one acknowledgement: the exact text, then every person with how and when they signed. */
 export function ackPdf({ form: f, to, rows, total, done, establishment: est, seal, issuedBy }) {
   const d = new PdfDoc({ title: `Signatures ${f.title}` }); header(d, est, 'Signature record', 'سجل التوقيعات'); let y = 130; const W = d.W - 80; const bottom = d.H - 60;

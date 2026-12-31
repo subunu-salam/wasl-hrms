@@ -21,6 +21,7 @@ import work from './routes/work.js';
 import desk from './routes/desk.js';
 import growth from './routes/growth.js';
 import phone from './routes/phone.js';
+import home from './routes/home.js';
 import { initPush } from './lib/push.js';
 import { initExtJobs } from './jobs.js';
 import { metricsMiddleware, metricsHandler } from './lib/metrics.js';
@@ -43,7 +44,7 @@ export function mountExt(app) {
   app.get('/metrics', metricsHandler);
   app.use('/api/agent2', rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many AI requests. Wait a minute.' } }));
   app.use('/api/me/copilot', rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many assistant requests. Wait a minute.' } }));
-  for (const r of [payroll, time, people, talent, platform, ai, face, hub, community, work, desk, growth, phone]) app.use('/api', r);
+  for (const r of [payroll, time, people, talent, platform, ai, face, hub, community, work, desk, growth, phone, home]) app.use('/api', r);
   initPush();
 }
 

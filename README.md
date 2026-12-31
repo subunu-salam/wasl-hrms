@@ -27,6 +27,8 @@ Node.js + Express + MongoDB, plain-JS web client with English/Arabic (RTL), Dock
 | Joining | One checklist for HR, manager, IT and the new person; most steps tick themselves |
 | Growth | One-to-one notes, growth plans, talent grid (9 boxes), pay review with a budget and a second approver |
 | Hiring | Interview invites with a calendar file, job links and a job feed (`/api/v1/public/careers/<tenant>/jobs.xml`) |
+| Home | One small card per thing to do, announcements with pictures, own widgets and quick actions (saved per person) |
+| Yearly report | One year on one page with last year beside it; PDF and CSV. Managers see their own team, without pay |
 | Phone | Installs to the home screen, notifications, an offline page |
 | AI agent | Natural-language command → proposal → you approve → executes (hire, leave, salary certificate). Runs without an API key; see `server/src/lib/agent.js` to plug in an LLM. |
 | Audit log | Append-only (updates/deletes blocked) with actor, action and correlation ID |
@@ -112,6 +114,17 @@ Screens: `web/community.js`, `web/sign.js`, `web/community.css`. API: `server/sr
 - **Job sites** need an account in the company's name before they read the feed. Interview emails need the mail settings; without them HR downloads the calendar file.
 
 Screens: `web/work.js`, `web/desk.js`, `web/growth.js`, `web/phone.js`, `web/work.css`, `web/sw.js`. API: `work.js`, `desk.js`, `growth.js` and `phone.js` in `server/src/ext/routes/`. Rules: `server/src/ext/lib/workRules.js`. Background work: `server/src/ext/lib/workJobs.js`.
+
+## Home, mentions and the yearly report
+
+- **Arrange my Home.** Everyone can drag, resize, remove and add cards, and choose up to 12 quick actions. It is saved with their login (`HomePrefs`), so it follows them to other devices. Cards added to Wasl later show up by themselves.
+- **Forms at sign-in.** Unanswered acknowledgements open in a window at every sign-in until the last one is answered. *Later* closes it until the next sign-in.
+- **Mentions.** Type `@` in a comment under an announcement. Only people who can see that announcement can be mentioned; they get a message that opens it.
+- **Payslips.** When payroll is approved, everyone in it gets a message and a card on Home. *Send by email or WhatsApp too* is for companies that set those up.
+- **Yearly report** (Reports → Yearly report). While the year is running, last year counts the same days only. Pay counts approved payrolls. "–" means nothing was recorded.
+- **Logos.** The Wasl mark is in `web/brand/` (SVG) and `web/icons/` (app icons); in the app it comes from `web/brand.js`. The DevX logo is `web/devx-logo-dark.png` (light backgrounds) and `web/devx-logo-light.png` (dark backgrounds). Announcements without a photo use the drawings in `web/demo/`.
+
+Screens: `web/home.js`, `web/yearly.js`, `web/home.css`. API: `server/src/ext/routes/home.js`. Figures: `server/src/ext/lib/yearly.js`.
 
 ## Tests
 

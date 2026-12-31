@@ -2,6 +2,7 @@
 // active pill, a floating tool rail, breadcrumbs + live clock, a command palette and a profile menu with
 // appearance controls. Ideas inspired by modern ERP dashboards; all code here is original.
 import { THEMES, applyTheme } from './ext.js';
+import { MARK } from './brand.js';
 import { MENU, SETTINGS, EMP_MENU, PHONE, groupOf, familyOf, findPages, allPages } from './nav.js';
 
 
@@ -39,7 +40,7 @@ export function drawerHtml(ctx) {
   const tool = (id, label, d) => `<button class="sn-tool" id="${id}" type="button">${ctx.icon(d, 18)}<span>${label}</span></button>`;
   const dark = document.documentElement.dataset.mode === 'dark';
   return `<aside class="sidenav" id="sidenav" aria-label="Main" role="dialog" aria-modal="true">
-    <div class="sn-head"><span class="mark">W</span><div><b>Wasl</b><small>${ctx.isStaff() ? ctx.esc(ctx.estName() || 'HR workspace') : 'Employee app'}</small></div><button class="iconbtn sn-close" id="snClose" aria-label="Close menu">${ctx.icon('M6 6l12 12M18 6L6 18', 18)}</button></div>
+    <div class="sn-head">${MARK}<div><b>Wasl</b><small>${ctx.isStaff() ? ctx.esc(ctx.estName() || 'HR workspace') : 'Employee app'}</small></div><button class="iconbtn sn-close" id="snClose" aria-label="Close menu">${ctx.icon('M6 6l12 12M18 6L6 18', 18)}</button></div>
     <div class="sn-who"><span class="av">${ctx.esc(ctx.ini(ctx.me().name))}</span><div style="min-width:0"><b>${ctx.esc(ctx.me().name)}</b><small>${ctx.esc(ctx.isStaff() ? ctx.me().roles.map((r) => r.replace('_', ' ')).join(', ') : 'Employee')}</small></div></div>
     <div class="sn-tools">
       ${tool('dSearch', 'Search', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4')}
@@ -166,6 +167,12 @@ const ACTIONS = [
   ['Clock in', 'eclock', '', 'check-in, punch', 'E'], ['Ask for leave', 'eleave', '', 'sick, vacation, time off, holiday', 'E'], ['New expense claim', 'eclaims', '', 'receipt, reimbursement', 'E'], ['Ask for a letter', 'ereq', '', 'salary certificate, noc', 'E'], ['See why my pay changed', 'epay', 'waslExplainLast', 'salary less, payslip, explain', 'E'], ['Fix a missed clock-in', 'efix', '', 'regularization, forgot, correction', 'E'], ['Thank a colleague', 'ethanks', '', 'kudos', 'E'],
 ];
 const TRY = ['Hire Omar Al-Maktoum as Senior Engineer, AED 22,000, start 1 Feb', 'Ahmed Khan wants 3 days annual leave from 26 Jan', 'Salary certificate for Priya Menon addressed to Emirates NBD'];
+/** What a person can put under Quick actions: things to do first, then pages. */
+export function quickList() {
+  const can = new Set(S.mods()); const acts = ACTIONS.filter(([, m, , , who]) => can.has(m) && (who !== 'HR only' || S.has('hr_admin'))).map(([l, m, fn, also]) => ({ id: `a:${m}${fn ? `.${fn}` : ''}`, l, m, fn, also }));
+  return [...acts, ...[...can].filter((m) => !['dash', 'ehome'].includes(m)).map((m) => ({ id: `p:${m}`, l: name(S, m), m, also: `${allPages[m].en} ${allPages[m].ar} ${allPages[m].also}` }))];
+}
+export function runQuick(x) { if (x.fn === 'waslDesk') sessionStorage.setItem('wasl_desk', '1'); S.go(x.m); if (x.fn) later(x.fn); }
 const later = (fn, tries = 12) => setTimeout(() => { if (window[fn]?.() === false && tries) later(fn, tries - 1); }, 300); // waits for the page to finish loading
 /** One box for everything: people, pages, actions, other systems' words, and plain requests for Wasl to carry out. */
 export function palette(ctx, mode = 'search', preset = '') {

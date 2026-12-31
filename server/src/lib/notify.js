@@ -23,13 +23,22 @@ export async function sendWhatsApp(toE164, text) {
   if (!res.ok) throw new Error(`whatsapp ${res.status}`);
 }
 
+/** The message each person gets for a new payslip. One key per payslip, so approving and sending never tell anyone twice. */
+export const payslipNotice = (run, employeeId) => ({ audience: 'employee', employeeId, severity: 'info', title: `Your payslip for ${new Date(`${run.period}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} is ready`, body: 'Open it, or have it explained line by line.', link: '#epay', dedupeKey: `payslip:${run._id}:${employeeId}` });
+/** Called when payroll is approved: a message in the app (and on the phone) for everyone who is paid in this run. */
+export async function payslipsReady(run) {
+  const list = run.lines.filter((l) => !l.held).map((l) => payslipNotice(run, l.employeeId)); const had = new Set((await Notification.find({ dedupeKey: { $in: list.map((n) => n.dedupeKey) } }).select('dedupeKey').lean()).map((n) => n.dedupeKey));
+  const fresh = list.filter((n) => !had.has(n.dedupeKey)); if (fresh.length) await Notification.insertMany(fresh); return fresh.length;
+}
+
 /**
  * @param {object} n { audience: 'hr'|'employee'|'manager', userId?, employeeId?, title, body, link?, severity?, dedupeKey? }
  * @param {object} contact { email?, phone? } optional external delivery
  */
-export async function notify(n, contact = {}) {
-  if (n.dedupeKey && await Notification.exists({ dedupeKey: n.dedupeKey })) return null; // idempotent
-  const doc = await Notification.create({ ...n, deliveries: [] });
+export async function notify(n, contact = {}, { sendExisting = false } = {}) {
+  const had = n.dedupeKey ? await Notification.findOne({ dedupeKey: n.dedupeKey }) : null; // idempotent
+  if (had && !(sendExisting && !had.deliveries?.length)) return null; // sendExisting: already shown in the app, but not emailed yet
+  const doc = had || await Notification.create({ ...n, deliveries: [] });
   const ch = channels();
   const tasks = [];
   if (contact.email && ch.email) tasks.push(sendEmail(contact.email, n.title, `${n.body}\n\n${n.link || ''}`).then(() => 'email:sent', (e) => `email:failed ${e.message}`));

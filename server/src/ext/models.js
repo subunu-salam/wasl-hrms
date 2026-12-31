@@ -287,7 +287,7 @@ export const Announcement = tenantModel('Announcement', new Schema({
   pinned: Boolean, urgent: Boolean, readBy: [Id], publishedBy: Id, publishedByName: String, publishedAt: Date, notifiedAt: Date, removedAt: Date, // publishedAt in the future = scheduled
   file: storedFile, allowComments: { type: Boolean, default: true },
   reactions: [{ userId: Id, emoji: String }],
-  comments: [{ userId: Id, name: String, text: { type: String, maxlength: 1000 }, at: Date }],
+  comments: [{ userId: Id, name: String, text: { type: String, maxlength: 1000 }, mentions: [{ userId: Id, name: String, _id: false }], at: Date }],
   poll: { question: String, options: [{ id: String, text: String }], votes: [{ userId: Id, option: String }] },
   autoKey: String, // birthday and anniversary posts written by Wasl: one per person per year
 }, { timestamps: true }), [[{ tenantId: 1, publishedAt: -1 }], [{ tenantId: 1, autoKey: 1 }, { unique: true, partialFilterExpression: { autoKey: { $type: 'string' } } }]]);
@@ -537,6 +537,10 @@ export const PayReview = tenantModel('PayReview', new Schema({
 export const PersonPrefs = tenantModel('PersonPrefs', new Schema({ employeeId: { type: Id, required: true }, hideBirthday: Boolean, hideAnniversary: Boolean }, { timestamps: true }), [[{ tenantId: 1, employeeId: 1 }, { unique: true }]]);
 
 // ======================= Phone notifications =======================
+/** How each person arranged their Home page. Empty = the standard layout. `seen` holds cards they closed, such as this month's payslip. */
+export const HomePrefs = tenantModel('HomePrefs', new Schema({
+  userId: { type: Id, required: true }, widgets: { type: [{ id: String, size: Number, _id: false }], default: undefined }, hidden: { type: [String], default: undefined }, actions: { type: [String], default: undefined }, seen: [String],
+}, { timestamps: true }), [[{ tenantId: 1, userId: 1 }, { unique: true }]]);
 export const PushDevice = tenantModel('PushDevice', new Schema({ userId: { type: Id, required: true }, endpoint: { type: String, required: true }, keys: { p256dh: String, auth: String }, device: String, lastOkAt: Date }, { timestamps: true }), [[{ endpoint: 1 }, { unique: true }], [{ tenantId: 1, userId: 1 }]]);
 
 // Platform-level key/value state (NOT tenant scoped): job cursors etc. Only touched by background workers.
